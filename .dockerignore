@@ -1,5 +1,9 @@
 node_modules
+client/node_modules
+server/node_modules
 dist
+client/dist
+server/dist
 .git
 .github
 .gitignore
@@ -9,4 +13,10 @@ yarn-debug.log*
 yarn-error.log*
 .DS_Store
 *.local
+.env
+server/.env
+*.sqlite
+*.sqlite3
+*.db
 README.md
+MONGODB_MIGRATION.md

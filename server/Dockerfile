@@ -1,12 +1,32 @@
-FROM node:20-alpine
+# ==========================================
+# Stage 1: Build TypeScript Backend
+# ==========================================
+FROM node:20-alpine AS builder
 
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm ci || npm install --production
+RUN npm ci || npm install
 
-COPY . .
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run build
+
+# ==========================================
+# Stage 2: Production Runtime
+# ==========================================
+FROM node:20-alpine AS runner
+
+WORKDIR /app
+
+ENV NODE_ENV=production
+
+COPY package*.json ./
+RUN npm ci --omit=dev || npm install --omit=dev
+
+COPY --from=builder /app/dist ./dist
+RUN mkdir -p /app/uploads/avatars /app/uploads/cvs /app/uploads/logos
 
 EXPOSE 5000
 
-CMD ["node", "server.js"]
+CMD ["node", "dist/server.js"]

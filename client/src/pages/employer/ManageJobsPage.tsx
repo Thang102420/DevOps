@@ -1,0 +1,288 @@
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Briefcase,
+  PlusCircle,
+  Eye,
+  EyeOff,
+  Trash2,
+  Edit,
+  Users,
+  Search,
+} from 'lucide-react';
+import { Job } from '@/types';
+import { jobService } from '@/services/jobService';
+import { formatSalary } from '@/components/jobs/JobCard';
+import StatusBadge from '@/components/common/StatusBadge';
+import Spinner from '@/components/common/Spinner';
+import EmptyState from '@/components/common/EmptyState';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
+import toast from 'react-hot-toast';
+
+const JOB_TYPE_LABELS: Record<string, string> = {
+  'full-time': 'Toàn thời gian',
+  'part-time': 'Bán thời gian',
+  remote: 'Remote',
+  contract: 'Hợp đồng',
+  internship: 'Thực tập',
+};
+
+const ManageJobsPage: React.FC = () => {
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+
+  // Delete modal state
+  const [deleteJobId, setDeleteJobId] = useState<string | null>(null);
+
+  const fetchJobs = async () => {
+    try {
+      setLoading(true);
+      const res = await jobService.getMyJobs({ limit: 100 });
+      setJobs(res.data || []);
+    } catch (err) {
+      console.error('Failed to load my jobs', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchJobs();
+  }, []);
+
+  const handleToggleStatus = async (job: Job) => {
+    const newStatus = job.status === 'hidden' ? 'approved' : 'hidden';
+    try {
+      await jobService.updateJobStatus(job.id, newStatus);
+      toast.success(newStatus === 'hidden' ? 'Đã ẩn tin tuyển dụng.' : 'Đã hiển thị lại tin.');
+      fetchJobs();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || 'Không thể cập nhật trạng thái tin.');
+    }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteJobId) return;
+    try {
+      await jobService.deleteJob(deleteJobId);
+      toast.success('Đã xóa tin tuyển dụng thành công.');
+      setDeleteJobId(null);
+      fetchJobs();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || 'Không thể xóa tin tuyển dụng.');
+    }
+  };
+
+  const filteredJobs = jobs.filter((job) => {
+    const matchSearch = job.title.toLowerCase().includes(search.toLowerCase());
+    const matchStatus = !statusFilter || job.status === statusFilter;
+    return matchSearch && matchStatus;
+  });
+
+  const statusCounts = {
+    all: jobs.length,
+    approved: jobs.filter((j) => j.status === 'approved').length,
+    pending: jobs.filter((j) => j.status === 'pending').length,
+    hidden: jobs.filter((j) => j.status === 'hidden').length,
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-extrabold text-gray-900 dark:text-white">
+            Quản lý tin tuyển dụng
+          </h1>
+          <p className="text-xs sm:text-sm text-gray-500 mt-1">
+            Theo dõi, chỉnh sửa, ẩn/hiện hoặc xóa các vị trí đang tuyển của doanh nghiệp bạn.
+          </p>
+        </div>
+
+        <Link
+          to="/employer/post-job"
+          className="px-5 py-2.5 bg-primary-600 hover:bg-primary-700 text-white font-semibold text-xs rounded-xl shadow-md inline-flex items-center gap-2 self-start sm:self-auto"
+        >
+          <PlusCircle className="w-4 h-4" />
+          <span>Đăng tin mới</span>
+        </Link>
+      </div>
+
+      {/* Quick Status Tabs */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {[
+          { key: '', label: 'Tổng số tin', count: statusCounts.all },
+          { key: 'approved', label: 'Đang tuyển', count: statusCounts.approved },
+          { key: 'pending', label: 'Chờ duyệt', count: statusCounts.pending },
+          { key: 'hidden', label: 'Đã ẩn', count: statusCounts.hidden },
+        ].map((tab) => (
+          <button
+            key={tab.key || 'all'}
+            type="button"
+            onClick={() => setStatusFilter(tab.key)}
+            className={`p-3.5 rounded-2xl border text-left transition-all ${
+              statusFilter === tab.key
+                ? 'bg-primary-50 dark:bg-primary-900/20 border-primary-300 dark:border-primary-700'
+                : 'bg-white dark:bg-gray-900 border-gray-100 dark:border-gray-800 hover:border-gray-200 dark:hover:border-gray-700'
+            }`}
+          >
+            <p className="text-xs text-gray-500 dark:text-gray-400">{tab.label}</p>
+            <p className="text-xl font-extrabold text-gray-900 dark:text-white mt-0.5">{tab.count}</p>
+          </button>
+        ))}
+      </div>
+
+      {/* Filter and Search Bar */}
+      <div className="bg-white dark:bg-gray-900 p-4 rounded-2xl border border-gray-100 dark:border-gray-800 flex flex-col sm:flex-row gap-3">
+        <div className="flex-1 relative">
+          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            type="text"
+            placeholder="Tìm theo tiêu đề công việc..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-10 pr-3 py-2 text-xs bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
+          />
+        </div>
+
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="sm:w-48 px-3 py-2 text-xs bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
+        >
+          <option value="">Tất cả trạng thái</option>
+          <option value="approved">Đang tuyển (Approved)</option>
+          <option value="pending">Chờ duyệt (Pending)</option>
+          <option value="hidden">Đã ẩn (Hidden)</option>
+          <option value="rejected">Bị từ chối (Rejected)</option>
+        </select>
+      </div>
+
+      {/* Jobs Table */}
+      {loading ? (
+        <div className="flex justify-center py-20">
+          <Spinner size="lg" />
+        </div>
+      ) : filteredJobs.length === 0 ? (
+        <EmptyState
+          icon={Briefcase}
+          title="Không tìm thấy tin tuyển dụng nào"
+          description="Hãy tạo tin tuyển dụng đầu tiên của bạn để nhận hồ sơ ứng viên."
+          action={
+            <Link
+              to="/employer/post-job"
+              className="mt-4 px-6 py-2 bg-primary-600 text-white rounded-xl text-xs font-semibold hover:bg-primary-700 inline-block"
+            >
+              Đăng tin ngay
+            </Link>
+          }
+        />
+      ) : (
+        <div className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/40 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
+                  <th className="py-4 px-6">Tiêu đề công việc</th>
+                  <th className="py-4 px-6">Hình thức & Nơi làm</th>
+                  <th className="py-4 px-6">Hạn nộp</th>
+                  <th className="py-4 px-6">Trạng thái</th>
+                  <th className="py-4 px-6 text-right">Hành động</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-800 text-xs">
+                {filteredJobs.map((job) => (
+                  <tr key={job.id} className="hover:bg-gray-50/60 dark:hover:bg-gray-800/40 transition-colors">
+                    <td className="py-4 px-6">
+                      <Link
+                        to={`/jobs/${job.id}`}
+                        target="_blank"
+                        className="font-bold text-gray-900 dark:text-white hover:text-primary-600 dark:hover:text-primary-400 line-clamp-1"
+                      >
+                        {job.title}
+                      </Link>
+                      <p className="text-[11px] text-gray-400 mt-0.5">
+                        {job.company_name ? `${job.company_name} • ` : ''}
+                        Ngày tạo: {new Date(job.created_at).toLocaleDateString('vi-VN')}
+                      </p>
+                    </td>
+
+                    <td className="py-4 px-6 text-gray-600 dark:text-gray-300">
+                      <div>{JOB_TYPE_LABELS[job.job_type] || job.job_type} • {job.location || 'Toàn quốc'}</div>
+                      <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium mt-0.5">
+                        {formatSalary(job.salary_min, job.salary_max)}
+                      </div>
+                    </td>
+
+                    <td className="py-4 px-6 text-gray-500 whitespace-nowrap">
+                      {job.deadline ? new Date(job.deadline).toLocaleDateString('vi-VN') : 'Không thời hạn'}
+                    </td>
+
+                    <td className="py-4 px-6 whitespace-nowrap">
+                      <StatusBadge status={job.status} />
+                    </td>
+
+                    <td className="py-4 px-6 text-right whitespace-nowrap">
+                      <div className="flex items-center justify-end gap-1">
+                        <Link
+                          to={`/employer/candidates?jobId=${job.id}`}
+                          className="p-1.5 text-gray-500 hover:text-primary-600 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                          title="Xem ứng viên"
+                        >
+                          <Users className="w-4 h-4" />
+                        </Link>
+
+                        <Link
+                          to={`/employer/jobs/${job.id}/edit`}
+                          className="p-1.5 text-gray-500 hover:text-blue-600 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                          title="Chỉnh sửa tin"
+                        >
+                          <Edit className="w-4 h-4" />
+                        </Link>
+
+                        {/* Toggle hide/show */}
+                        {(job.status === 'approved' || job.status === 'hidden') && (
+                          <button
+                            onClick={() => handleToggleStatus(job)}
+                            className="p-1.5 text-gray-500 hover:text-amber-500 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                            title={job.status === 'hidden' ? 'Hiển thị lại' : 'Ẩn tin'}
+                          >
+                            {job.status === 'hidden' ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                          </button>
+                        )}
+
+                        <button
+                          onClick={() => setDeleteJobId(job.id)}
+                          className="p-1.5 text-gray-500 hover:text-red-500 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                          title="Xóa tin"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={!!deleteJobId}
+        onClose={() => setDeleteJobId(null)}
+        onConfirm={handleDeleteConfirm}
+        title="Xóa tin tuyển dụng"
+        message="Bạn có chắc chắn muốn xóa vĩnh viễn tin tuyển dụng này? Mọi dữ liệu ứng tuyển liên quan cũng sẽ bị xóa."
+        confirmText="Xác nhận xóa"
+        variant="danger"
+      />
+    </div>
+  );
+};
+
+export default ManageJobsPage;
+

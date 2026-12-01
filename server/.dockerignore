@@ -1,0 +1,11 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+uploads/*
+!uploads/.gitkeep
+*.log
+*.sqlite
+*.sqlite3
+*.db

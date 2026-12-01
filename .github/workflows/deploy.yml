@@ -1,4 +1,4 @@
-name: CI/CD Pipeline - VietThang Fashion (AWS EC2)
+name: CI/CD Pipeline - TimViec Job Portal (AWS EC2)
 
 on:
   push:
@@ -8,10 +8,10 @@ on:
 
 jobs:
   # ==========================================
-  # 1. CI JOB: Build & kiểm tra code
+  # 1. CI JOB: Build & kiểm tra Backend + Frontend
   # ==========================================
   ci-build:
-    name: CI - Build Frontend
+    name: CI - Build Backend & Frontend
     runs-on: ubuntu-latest
     steps:
       - name: 1. Checkout repository
@@ -22,12 +22,19 @@ jobs:
         with:
           node-version: 20
           cache: 'npm'
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
 
-      - name: 3. Install dependencies
-        run: npm ci || npm install
+      - name: 3. Install & Build Backend (TypeScript)
+        run: |
+          npm --prefix server ci
+          npm --prefix server run build
 
-      - name: 4. Build React App
-        run: npm run build
+      - name: 4. Install & Build Frontend (React + Vite)
+        run: |
+          npm --prefix client ci
+          npm --prefix client run build
 
   # ==========================================
   # 2. CD JOB: Tự động deploy sang AWS EC2
@@ -45,9 +52,14 @@ jobs:
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
-            echo "🚀 Bắt đầu quá trình deploy trên AWS EC2..."
+            echo "🚀 Bắt đầu quá trình deploy TimViec trên AWS EC2..."
             cd ~/DevOps
             git pull origin main
+            if [ ! -f server/.env ]; then
+              echo "❌ Thiếu file ~/DevOps/server/.env trên EC2 (cần MONGODB_URI và JWT_SECRET). Vui lòng tạo từ server/.env.example trước khi deploy."
+              exit 1
+            fi
+            docker compose down --remove-orphans || true
             docker compose up -d --build
             docker image prune -f
-            echo "✅ Deploy hoàn tất! Website đã cập nhật thành công."
+            echo "✅ Deploy hoàn tất! Website TimViec đã cập nhật thành công."
