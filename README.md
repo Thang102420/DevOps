@@ -7,7 +7,7 @@ Website tìm việc làm (**JobPortal**) gồm 3 phân hệ **Ứng viên**, **N
 ## 🛠 Công Nghệ Sử Dụng
 
 - **Frontend (`client/`)**: React 18, TypeScript, Vite 5, Tailwind CSS, React Router DOM v6, Zustand, Axios, Recharts, Lucide React, React Hot Toast.
-- **Backend (`server/`)**: Node.js 20, Express, TypeScript, **`mssql` (Tedious driver)**, JWT, Bcryptjs, Multer, `pdf-parse`, `mammoth`, Gemini / OpenAI API.
+- **Backend (`server/`)**: Node.js 22, Express, TypeScript, **`mssql` (Tedious driver)**, JWT, Bcryptjs, Multer, `pdf-parse`, `mammoth`, Gemini / OpenAI API.
 - **Database**: **Microsoft SQL Server** (14 bảng nghiệp vụ & AI; tự động tạo database `JobPortalDb`, tạo bảng và nạp dữ liệu mẫu từ [`server/data/snapshot.json`](./server/data/snapshot.json) khi khởi chạy lần đầu).
 - **DevOps & AWS**: Docker Multi-stage, Docker Compose (SQL Server 2022 + Backend API + Frontend Nginx Reverse Proxy), GitHub Actions SSH deploy lên AWS EC2.
 
