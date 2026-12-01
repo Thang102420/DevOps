@@ -25,6 +25,8 @@ COPY package*.json ./
 RUN npm ci --omit=dev || npm install --omit=dev
 
 COPY --from=builder /app/dist ./dist
+COPY data ./data
+COPY uploads ./uploads
 RUN mkdir -p /app/uploads/avatars /app/uploads/cvs /app/uploads/logos
 
 EXPOSE 5000

@@ -1,0 +1,80 @@
+%PDF-1.4
+1 0 obj
+<< /Title (NGUYEN VAN AN - CV) /Creator (JobPortal) /Author (NGUYEN VAN AN) >>
+endobj
+2 0 obj
+<< /Type /Catalog /Pages 3 0 R >>
+endobj
+3 0 obj
+<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>
+endobj
+5 0 obj
+<< /Length 1374 >>
+stream
+
+BT
+/F1 18 Tf
+50 740 Td
+(NGUYEN VAN AN - CURRICULUM VITAE) Tj
+0 -24 Td
+/F1 12 Tf
+(Senior Frontend Developer (React, TypeScript, Next.js)) Tj
+0 -20 Td
+/F1 10 Tf
+(Email: an.nguyen.it@gmail.com | Phone: 0912345671 | Location: Hà Nội, Việt Nam) Tj
+0 -25 Td
+/F1 12 Tf
+(1. PROFESSIONAL SUMMARY) Tj
+0 -16 Td
+/F1 10 Tf
+(4+ năm kinh nghiệm lập trình Frontend web applications quy mô lớn. Chuyên sâu về React, TypeScript, Next.js, kiến trúc Micro-Frontend và tối ưu hiệu năng.) Tj
+0 -25 Td
+/F1 12 Tf
+(2. CORE TECHNICAL SKILLS) Tj
+0 -16 Td
+/F1 10 Tf
+(React 18 - TypeScript - Next.js - Redux Toolkit - TailwindCSS - Jest - Webpack - CI/CD) Tj
+0 -25 Td
+/F1 12 Tf
+(3. WORK EXPERIENCE) Tj
+
+0 -16 Td
+/F1 11 Tf
+(* Senior Frontend Engineer at FPT Software & Fintech Clients (2022 - Hiện tại)) Tj
+0 -14 Td
+/F1 9 Tf
+(Phát triển kiến trúc giao diện sàn giao dịch số phục vụ hơn 500k người dùng. Tối ưu Core Web Vitals giúp điểm hiệu năng tăng 40%.) Tj
+
+0 -16 Td
+/F1 11 Tf
+(* Frontend Developer at VNG Corporation (2020 - 2022)) Tj
+0 -14 Td
+/F1 9 Tf
+(Xây dựng các module thanh toán và ví điện tử ZaloPay Web SDK với chuẩn bảo mật PCI-DSS.) Tj
+
+0 -25 Td
+/F1 12 Tf
+(4. EDUCATION & CERTIFICATIONS) Tj
+0 -16 Td
+/F1 10 Tf
+(Cử nhân Công nghệ Thông tin - Đại học Bách Khoa Hà Nội (GPA: 3.6/4.0)) Tj
+ET
+
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000100 00000 n 
+0000000147 00000 n 
+0000000204 00000 n 
+0000000346 00000 n 
+trailer
+<< /Size 6 /Root 2 0 R >>
+startxref
+1824
+%%EOF

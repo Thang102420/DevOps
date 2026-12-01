@@ -20,6 +20,56 @@ import Spinner from '@/components/common/Spinner';
 
 const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#f97316'];
 
+const APP_STATUS_LABELS: Record<string, string> = {
+  received: 'Đã nhận',
+  reviewing: 'Đang xem xét',
+  interview: 'Phỏng vấn',
+  accepted: 'Trúng tuyển',
+  rejected: 'Từ chối',
+};
+
+const formatMonthLabel = (ym: string) => {
+  const parts = ym.split('-');
+  if (parts.length !== 2) return ym;
+  return `T${Number(parts[1])}/${parts[0].slice(2)}`;
+};
+
+const buildMonthlyTimeline = (
+  monthlyJobs: { month: string; count: number }[] = [],
+  monthlyApplications: { month: string; count: number }[] = [],
+  monthlyUsers: { month: string; count: number }[] = []
+) => {
+  const jobsMap = new Map(monthlyJobs.map((i) => [i.month, Number(i.count) || 0]));
+  const appsMap = new Map(monthlyApplications.map((i) => [i.month, Number(i.count) || 0]));
+  const usersMap = new Map(monthlyUsers.map((i) => [i.month, Number(i.count) || 0]));
+
+  const allMonths = Array.from(
+    new Set([
+      ...monthlyJobs.map((i) => i.month),
+      ...monthlyApplications.map((i) => i.month),
+      ...monthlyUsers.map((i) => i.month),
+    ])
+  ).sort();
+
+  const latest = allMonths[allMonths.length - 1];
+  const anchor = latest
+    ? new Date(Number(latest.split('-')[0]), Number(latest.split('-')[1]) - 1, 1)
+    : new Date();
+
+  const timeline: { month: string; jobs: number; applications: number; users: number }[] = [];
+  for (let offset = 5; offset >= 0; offset--) {
+    const d = new Date(anchor.getFullYear(), anchor.getMonth() - offset, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    timeline.push({
+      month: formatMonthLabel(key),
+      jobs: jobsMap.get(key) || 0,
+      applications: appsMap.get(key) || 0,
+      users: usersMap.get(key) || 0,
+    });
+  }
+  return timeline;
+};
+
 const AdminAnalyticsPage: React.FC = () => {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -47,32 +97,25 @@ const AdminAnalyticsPage: React.FC = () => {
     );
   }
 
-  // Transform monthly data
-  const monthlyData = [
-    { month: 'T6', jobs: 8, applications: 14, users: 12 },
-    { month: 'T7', jobs: 12, applications: 22, users: 18 },
-    { month: 'T8', jobs: 15, applications: 35, users: 28 },
-    { month: 'T9', jobs: 24, applications: 48, users: 40 },
-    { month: 'T10', jobs: 30, applications: 65, users: 55 },
-    { month: 'T11', jobs: 42, applications: 92, users: 78 },
-  ];
+  const monthlyData = buildMonthlyTimeline(
+    data?.monthlyJobs,
+    data?.monthlyApplications,
+    data?.monthlyUsers
+  );
 
-  const categoryData = data?.jobsByCategory || [
-    { name: 'CNTT', count: 18 },
-    { name: 'Thiết kế', count: 8 },
-    { name: 'Marketing', count: 10 },
-    { name: 'Tài chính', count: 6 },
-    { name: 'Nhân sự', count: 7 },
-    { name: 'Bán hàng', count: 9 },
-  ];
+  const categoryData = (data?.jobsByCategory || []).map((item: any) => ({
+    name: item.name || item.category || 'Khác',
+    count: Number(item.count) || 0,
+  }));
 
-  const appStatusData = [
-    { name: 'Đã nhận', value: 35 },
-    { name: 'Đang xem xét', value: 25 },
-    { name: 'Phỏng vấn', value: 18 },
-    { name: 'Trúng tuyển', value: 12 },
-    { name: 'Từ chối', value: 10 },
-  ];
+  const rawStatuses: { status: string; count: number }[] = data?.applicationsByStatus || [];
+  const totalAppsCount = rawStatuses.reduce((sum, s) => sum + (Number(s.count) || 0), 0);
+  const appStatusData = rawStatuses
+    .filter((s) => Number(s.count) > 0)
+    .map((s) => ({
+      name: APP_STATUS_LABELS[s.status] || s.status,
+      value: Number(s.count) || 0,
+    }));
 
   return (
     <div className="space-y-8">
@@ -109,9 +152,9 @@ const AdminAnalyticsPage: React.FC = () => {
                 }}
               />
               <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
-              <Bar dataKey="jobs" name="Việc làm mới" fill="#6366f1" radius={[6, 6, 0, 0]} />
-              <Bar dataKey="applications" name="Lượt nộp CV" fill="#10b981" radius={[6, 6, 0, 0]} />
-              <Bar dataKey="users" name="Người dùng mới" fill="#f59e0b" radius={[6, 6, 0, 0]} />
+              <Bar dataKey="jobs" name="Việc làm mới" fill="#6366f1" radius={[6, 6, 0, 0]} isAnimationActive={false} />
+              <Bar dataKey="applications" name="Lượt nộp CV" fill="#10b981" radius={[6, 6, 0, 0]} isAnimationActive={false} />
+              <Bar dataKey="users" name="Người dùng mới" fill="#f59e0b" radius={[6, 6, 0, 0]} isAnimationActive={false} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -126,12 +169,20 @@ const AdminAnalyticsPage: React.FC = () => {
             <span>Phân bố việc làm theo ngành nghề</span>
           </h2>
 
-          <div className="h-72 w-full">
+          <div className="h-80 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={categoryData} layout="vertical" margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
-                <XAxis type="number" fontSize={11} stroke="#888888" />
-                <YAxis dataKey="name" type="category" fontSize={11} stroke="#888888" />
+              <BarChart data={categoryData} layout="vertical" margin={{ top: 5, right: 24, left: 8, bottom: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" opacity={0.15} horizontal={false} />
+                <XAxis type="number" domain={[0, 'dataMax']} fontSize={11} stroke="#888888" allowDecimals={false} />
+                <YAxis
+                  dataKey="name"
+                  type="category"
+                  width={165}
+                  interval={0}
+                  fontSize={12}
+                  stroke="#888888"
+                  tickLine={false}
+                />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: '#1f2937',
@@ -141,7 +192,7 @@ const AdminAnalyticsPage: React.FC = () => {
                     fontSize: '12px'
                   }}
                 />
-                <Bar dataKey="count" name="Số việc làm" fill="#8b5cf6" radius={[0, 6, 6, 0]} />
+                <Bar dataKey="count" name="Số việc làm" fill="#8b5cf6" radius={[0, 6, 6, 0]} barSize={20} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -155,22 +206,32 @@ const AdminAnalyticsPage: React.FC = () => {
           </h2>
 
           <div className="h-72 w-full flex items-center justify-center">
+            {appStatusData.length === 0 ? (
+              <p className="text-sm text-gray-400">Chưa có dữ liệu hồ sơ ứng tuyển.</p>
+            ) : (
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
                   data={appStatusData}
                   cx="50%"
                   cy="50%"
-                  innerRadius={60}
-                  outerRadius={90}
-                  paddingAngle={5}
+                  innerRadius={55}
+                  outerRadius={85}
+                  paddingAngle={4}
                   dataKey="value"
+                  isAnimationActive={false}
+                  label={({ percent }) => `${((percent || 0) * 100).toFixed(0)}%`}
                 >
                   {appStatusData.map((_entry, index) => (
                     <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                   ))}
                 </Pie>
                 <Tooltip
+                  formatter={(value: any, name: any) => {
+                    const v = Number(value) || 0;
+                    const pct = totalAppsCount > 0 ? ((v / totalAppsCount) * 100).toFixed(1) : '0';
+                    return [`${v} hồ sơ (${pct}%)`, name];
+                  }}
                   contentStyle={{
                     backgroundColor: '#1f2937',
                     borderRadius: '12px',
@@ -182,6 +243,7 @@ const AdminAnalyticsPage: React.FC = () => {
                 <Legend wrapperStyle={{ fontSize: '12px' }} />
               </PieChart>
             </ResponsiveContainer>
+            )}
           </div>
         </div>
       </div>

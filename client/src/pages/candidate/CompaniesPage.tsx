@@ -6,6 +6,7 @@ import { companyService } from '@/services/companyService';
 import Pagination from '@/components/common/Pagination';
 import Spinner from '@/components/common/Spinner';
 import EmptyState from '@/components/common/EmptyState';
+import PremiumBadge from '@/components/common/PremiumBadge';
 
 const CompaniesPage: React.FC = () => {
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -47,6 +48,9 @@ const CompaniesPage: React.FC = () => {
         <div className="mt-6 relative">
           <Search className="w-5 h-5 absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
+            id="companies-search"
+            name="search"
+            aria-label="Tìm kiếm công ty theo tên hoặc lĩnh vực"
             type="text"
             placeholder="Tìm kiếm công ty theo tên hoặc lĩnh vực..."
             value={search}
@@ -88,9 +92,14 @@ const CompaniesPage: React.FC = () => {
                     )}
                   </div>
                   <div>
-                    <h3 className="font-bold text-base text-gray-900 dark:text-white group-hover:text-primary-600 transition-colors">
-                      {comp.company_name}
-                    </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-bold text-base text-gray-900 dark:text-white group-hover:text-primary-600 transition-colors">
+                        {comp.company_name}
+                      </h3>
+                      {Boolean(comp.is_premium) && (
+                        <PremiumBadge plan={comp.premium_plan || 'vip'} size="sm" />
+                      )}
+                    </div>
                     <span className="text-xs text-primary-600 dark:text-primary-400 font-medium">
                       {comp.industry || 'Công nghệ thông tin'}
                     </span>
@@ -135,7 +144,10 @@ const CompaniesPage: React.FC = () => {
           <Pagination
             currentPage={page}
             totalPages={totalPages}
-            onPageChange={(p) => setPage(p)}
+            onPageChange={(p) => {
+              setPage(p);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
           />
         </div>
       )}

@@ -17,8 +17,8 @@ export const companyController = {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit)
-        }
+          totalPages: Math.ceil(total / limit),
+        },
       });
     } catch (error: any) {
       console.error('Get companies error:', error);
@@ -88,5 +88,50 @@ export const companyController = {
       console.error('Upload logo error:', error);
       res.status(500).json({ message: 'Lỗi máy chủ nội bộ.' });
     }
-  }
+  },
+
+  async upgradePremium(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const userId = req.user!.id;
+      const { plan = 'vip', duration_months = 1 } = req.body;
+
+      const company = await CompanyModel.findByUserId(userId);
+      if (!company) {
+        res.status(404).json({ message: 'Không tìm thấy hồ sơ công ty.' });
+        return;
+      }
+
+      const updated = await CompanyModel.upgradePremium(userId, plan, duration_months);
+
+      res.json({
+        message: 'Nâng cấp gói Premium VIP thành công!',
+        company: updated,
+      });
+    } catch (error: any) {
+      console.error('Upgrade premium error:', error);
+      res.status(500).json({ message: 'Lỗi máy chủ nội bộ.' });
+    }
+  },
+
+  async getPremiumStatus(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const userId = req.user!.id;
+      const company = await CompanyModel.findByUserId(userId);
+
+      if (!company) {
+        res.status(404).json({ message: 'Không tìm thấy công ty.' });
+        return;
+      }
+
+      res.json({
+        is_premium: Boolean(company.is_premium),
+        premium_plan: company.premium_plan || 'free',
+        premium_until: company.premium_until || null,
+        company,
+      });
+    } catch (error: any) {
+      console.error('Get premium status error:', error);
+      res.status(500).json({ message: 'Lỗi máy chủ nội bộ.' });
+    }
+  },
 };

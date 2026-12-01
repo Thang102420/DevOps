@@ -1,11 +1,198 @@
-import mongoose,{Schema} from 'mongoose';import {newId,plain} from './_helpers';
-export interface IApplication{id:string;job_id:string;candidate_id:string;cv_file:string;cover_letter:string;status:'received'|'reviewing'|'interview'|'accepted'|'rejected';applied_at:string;}
-const schema=new Schema({id:{type:String,default:newId,unique:true,index:true},job_id:{type:String,required:true,index:true},candidate_id:{type:String,required:true,index:true},cv_file:{type:String,default:''},cover_letter:{type:String,default:''},status:{type:String,default:'received'},applied_at:{type:String,default:()=>new Date().toISOString()}},{versionKey:false});const App=mongoose.models.TvApplication||mongoose.model('TvApplication',schema,'applications');const get=(n:string)=>mongoose.model(n);
-async function details(d:any){if(!d)return d;const [j,u,p]=await Promise.all([get('TvJob').findOne({id:d.job_id}).lean(),get('TvUser').findOne({id:d.candidate_id}).lean(),get('TvProfile').findOne({user_id:d.candidate_id}).lean()]);return {...plain(d),job_title:(j as any)?.title||'',company_id:(j as any)?.company_id||'',candidate_name:(p as any)?.full_name||'',candidate_avatar:(p as any)?.avatar||'',candidate_phone:(p as any)?.phone||'',candidate_skills:(p as any)?.skills||[],candidate_email:(u as any)?.email||''};}
-export const ApplicationModel={
- async findById(id:string):Promise<IApplication|undefined>{const d=await App.findOne({id}).lean();return d?plain<IApplication>(d):undefined;},async findByIdWithDetails(id:string):Promise<any>{return details(await App.findOne({id}).lean());},
- async create(data:{job_id:string;candidate_id:string;cv_file?:string;cover_letter?:string}):Promise<IApplication>{return plain<IApplication>(await App.create({id:newId(),...data}));},async findByJobAndCandidate(jobId:string,candidateId:string):Promise<IApplication|undefined>{const d=await App.findOne({job_id:jobId,candidate_id:candidateId}).lean();return d?plain<IApplication>(d):undefined;},
- async findByCandidate(candidateId:string,page=1,limit=20):Promise<{applications:any[];total:number}>{const f={candidate_id:candidateId};const [docs,total]=await Promise.all([App.find(f).sort({applied_at:-1}).skip((page-1)*limit).limit(limit).lean(),App.countDocuments(f)]);const rows=[];for(const d of docs){const j:any=await get('TvJob').findOne({id:(d as any).job_id}).lean();const c:any=j?await get('TvCompany').findOne({id:j.company_id}).lean():null;rows.push({...plain(d),job_title:j?.title||'',job_location:j?.location||'',job_type:j?.job_type||'',salary_min:j?.salary_min||0,salary_max:j?.salary_max||0,job_status:j?.status||'',company_name:c?.company_name||'',company_logo:c?.logo||''});}return {applications:rows,total};},
- async findByJob(jobId:string,page=1,limit=20):Promise<{applications:any[];total:number}>{const [docs,total]=await Promise.all([App.find({job_id:jobId}).sort({applied_at:-1}).skip((page-1)*limit).limit(limit).lean(),App.countDocuments({job_id:jobId})]);return {applications:await Promise.all(docs.map(details)),total};},
- async updateStatus(id:string,status:string):Promise<boolean>{const r=await App.updateOne({id},{$set:{status}});return r.modifiedCount>0;},async count():Promise<number>{return App.countDocuments();},async getMonthlyStats(months=6):Promise<any[]>{const since=new Date();since.setMonth(since.getMonth()-months);return App.aggregate([{$addFields:{d:{$dateFromString:{dateString:'$applied_at',onError:new Date(0)}}}},{$match:{d:{$gte:since}}},{$group:{_id:{$dateToString:{format:'%Y-%m',date:'$d'}},count:{$sum:1}}},{$sort:{_id:1}},{$project:{_id:0,month:'$_id',count:1}}]);}
+import { db } from '../config/database';
+import { v4 as uuidv4 } from 'uuid';
+
+export interface IApplication {
+  id: string;
+  job_id: string;
+  candidate_id: string;
+  cv_file: string;
+  cover_letter: string;
+  status: 'received' | 'reviewing' | 'interview' | 'accepted' | 'rejected';
+  applied_at: string;
+}
+
+export const ApplicationModel = {
+  async findById(id: string): Promise<IApplication | undefined> {
+    return db.get<IApplication>('SELECT * FROM applications WHERE id = ?', [id]);
+  },
+
+  async findByIdWithDetails(id: string): Promise<any | undefined> {
+    return db.get(
+      `
+      SELECT a.*, j.title as job_title, j.company_id,
+             p.full_name as candidate_name, p.avatar as candidate_avatar,
+             p.phone as candidate_phone, p.skills as candidate_skills,
+             p.bio as candidate_bio, p.experience as candidate_experience,
+             p.location as candidate_location,
+             u.email as candidate_email
+      FROM applications a
+      LEFT JOIN jobs j ON a.job_id = j.id
+      LEFT JOIN users u ON a.candidate_id = u.id
+      LEFT JOIN profiles p ON a.candidate_id = p.user_id
+      WHERE a.id = ?
+      `,
+      [id]
+    );
+  },
+
+  async create(data: { job_id: string; candidate_id: string; cv_file?: string; cover_letter?: string }): Promise<IApplication> {
+    const id = uuidv4();
+    await db.run(
+      'INSERT INTO applications (id, job_id, candidate_id, cv_file, cover_letter) VALUES (?, ?, ?, ?, ?)',
+      [id, data.job_id, data.candidate_id, data.cv_file || '', data.cover_letter || '']
+    );
+    return (await this.findById(id))!;
+  },
+
+  async findByJobAndCandidate(jobId: string, candidateId: string): Promise<IApplication | undefined> {
+    return db.get<IApplication>('SELECT * FROM applications WHERE job_id = ? AND candidate_id = ?', [jobId, candidateId]);
+  },
+
+  async findByCandidate(candidateId: string, page: number = 1, limit: number = 20): Promise<{ applications: any[]; total: number }> {
+    const offset = (page - 1) * limit;
+
+    const countRow = await db.get<{ total: number }>(
+      'SELECT COUNT(*) as total FROM applications WHERE candidate_id = ?',
+      [candidateId]
+    );
+    const total = countRow?.total || 0;
+
+    const applications = await db.all(
+      `
+      SELECT a.*, j.title as job_title, j.location as job_location,
+             j.job_type, j.salary_min, j.salary_max, j.status as job_status,
+             c.id as company_id, c.company_name, c.logo as company_logo
+      FROM applications a
+      LEFT JOIN jobs j ON a.job_id = j.id
+      LEFT JOIN companies c ON j.company_id = c.id
+      WHERE a.candidate_id = ?
+      ORDER BY a.applied_at DESC
+      OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+      `,
+      [candidateId, offset, limit]
+    );
+
+    return { applications, total };
+  },
+
+  async findByJob(jobId: string, page: number = 1, limit: number = 20): Promise<{ applications: any[]; total: number }> {
+    const offset = (page - 1) * limit;
+
+    const countRow = await db.get<{ total: number }>(
+      'SELECT COUNT(*) as total FROM applications WHERE job_id = ?',
+      [jobId]
+    );
+    const total = countRow?.total || 0;
+
+    const applications = await db.all(
+      `
+      SELECT a.*, p.full_name as candidate_name, p.avatar as candidate_avatar,
+             p.phone as candidate_phone, p.skills as candidate_skills,
+             p.bio as candidate_bio, p.experience as candidate_experience,
+             p.location as candidate_location,
+             u.email as candidate_email
+      FROM applications a
+      LEFT JOIN users u ON a.candidate_id = u.id
+      LEFT JOIN profiles p ON a.candidate_id = p.user_id
+      WHERE a.job_id = ?
+      ORDER BY a.applied_at DESC
+      OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+      `,
+      [jobId, offset, limit]
+    );
+
+    return { applications, total };
+  },
+
+  async findByCompany(companyId: string, page: number = 1, limit: number = 100, status?: string): Promise<{ applications: any[]; total: number }> {
+    const offset = (page - 1) * limit;
+    let whereClause = 'WHERE j.company_id = ?';
+    const params: any[] = [companyId];
+    if (status) {
+      whereClause += ' AND a.status = ?';
+      params.push(status);
+    }
+    const countSql = `SELECT COUNT(*) as total FROM applications a JOIN jobs j ON a.job_id = j.id ${whereClause}`;
+    const countRow = await db.get<{ total: number }>(countSql, params);
+    const total = countRow?.total || 0;
+
+    const dataSql = `
+      SELECT a.*, j.title as job_title, j.company_id,
+             p.full_name as candidate_name, p.avatar as candidate_avatar,
+             p.phone as candidate_phone, p.skills as candidate_skills,
+             p.bio as candidate_bio, p.experience as candidate_experience,
+             p.location as candidate_location,
+             u.email as candidate_email
+      FROM applications a
+      JOIN jobs j ON a.job_id = j.id
+      LEFT JOIN users u ON a.candidate_id = u.id
+      LEFT JOIN profiles p ON a.candidate_id = p.user_id
+      ${whereClause}
+      ORDER BY a.applied_at DESC
+      OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+    `;
+    const applications = await db.all(dataSql, [...params, offset, limit]);
+    return { applications, total };
+  },
+
+  async findAllForAdmin(page: number = 1, limit: number = 100, status?: string): Promise<{ applications: any[]; total: number }> {
+    const offset = (page - 1) * limit;
+    let whereClause = 'WHERE 1=1';
+    const params: any[] = [];
+    if (status) {
+      whereClause += ' AND a.status = ?';
+      params.push(status);
+    }
+    const countSql = `SELECT COUNT(*) as total FROM applications a ${whereClause}`;
+    const countRow = await db.get<{ total: number }>(countSql, params);
+    const total = countRow?.total || 0;
+
+    const dataSql = `
+      SELECT a.*, j.title as job_title, j.company_id, c.company_name,
+             p.full_name as candidate_name, p.avatar as candidate_avatar,
+             p.phone as candidate_phone, p.skills as candidate_skills,
+             p.bio as candidate_bio, p.experience as candidate_experience,
+             p.location as candidate_location,
+             u.email as candidate_email
+      FROM applications a
+      LEFT JOIN jobs j ON a.job_id = j.id
+      LEFT JOIN companies c ON j.company_id = c.id
+      LEFT JOIN users u ON a.candidate_id = u.id
+      LEFT JOIN profiles p ON a.candidate_id = p.user_id
+      ${whereClause}
+      ORDER BY a.applied_at DESC
+      OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+    `;
+    const applications = await db.all(dataSql, [...params, offset, limit]);
+    return { applications, total };
+  },
+
+  async updateStatus(id: string, status: string): Promise<boolean> {
+    const result = await db.run('UPDATE applications SET status = ? WHERE id = ?', [status, id]);
+    return result.changes > 0;
+  },
+
+  async count(): Promise<number> {
+    const row = await db.get<{ count: number }>('SELECT COUNT(*) as count FROM applications');
+    return row?.count || 0;
+  },
+
+  async getMonthlyStats(months: number = 6): Promise<any[]> {
+    return db.all(
+      `
+      SELECT CONVERT(VARCHAR(7), applied_at, 120) as month, COUNT(*) as count
+      FROM applications
+      WHERE applied_at >= DATEADD(MONTH, -?, SYSUTCDATETIME())
+      GROUP BY CONVERT(VARCHAR(7), applied_at, 120)
+      ORDER BY month ASC
+      `,
+      [months]
+    );
+  },
+
+  async getStatusCounts(): Promise<{ status: string; count: number }[]> {
+    return db.all<{ status: string; count: number }>(
+      'SELECT status, COUNT(*) as count FROM applications GROUP BY status'
+    );
+  },
 };

@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { Toaster } from 'react-hot-toast';
+import toast, { Toaster } from 'react-hot-toast';
 
 import useAuthStore from '@/store/authStore';
 import useThemeStore from '@/store/themeStore';
@@ -18,6 +18,9 @@ import CompaniesPage from '@/pages/candidate/CompaniesPage';
 import CompanyDetailPage from '@/pages/candidate/CompanyDetailPage';
 import ProfilePage from '@/pages/candidate/ProfilePage';
 import AppliedJobsPage from '@/pages/candidate/AppliedJobsPage';
+import JobRecommendationsPage from '@/pages/candidate/JobRecommendationsPage';
+import CVAnalyzerPage from '@/pages/candidate/CVAnalyzerPage';
+import AIInterviewPage from '@/pages/candidate/AIInterviewPage';
 
 // Auth Pages
 import LoginPage from '@/pages/auth/LoginPage';
@@ -28,15 +31,31 @@ import EmployerDashboard from '@/pages/employer/EmployerDashboard';
 import PostJobPage from '@/pages/employer/PostJobPage';
 import ManageJobsPage from '@/pages/employer/ManageJobsPage';
 import CandidatesPage from '@/pages/employer/CandidatesPage';
+import EmployerPremiumPage from '@/pages/employer/EmployerPremiumPage';
 import EmployerRegisterPage from '@/pages/employer/EmployerRegisterPage';
 import EmployerPortalPage, { EmployerFeatureType } from '@/pages/employer/EmployerPortalPage';
 
 // Admin Pages
 import AdminDashboard from '@/pages/admin/AdminDashboard';
 import AdminUsersPage from '@/pages/admin/AdminUsersPage';
+import AdminCompaniesPage from '@/pages/admin/AdminCompaniesPage';
 import AdminCategoriesPage from '@/pages/admin/AdminCategoriesPage';
 import AdminPendingJobsPage from '@/pages/admin/AdminPendingJobsPage';
 import AdminAnalyticsPage from '@/pages/admin/AdminAnalyticsPage';
+
+// Unauthorized Redirect Helper (shows toast once cleanly)
+const UnauthorizedRedirect: React.FC<{ to: string; message: string }> = ({ to, message }) => {
+  useEffect(() => {
+    toast.error(message, { id: 'rbac-unauthorized' });
+  }, [message]);
+  return <Navigate to={to} replace />;
+};
+
+function getRoleHomePath(role?: string): string {
+  if (role === 'admin') return '/admin/dashboard';
+  if (role === 'employer') return '/employer/dashboard';
+  return '/';
+}
 
 // Protected Route Guard
 interface ProtectedRouteProps {
@@ -57,10 +76,12 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, roles }) => {
   }
 
   if (roles && !roles.includes(user.role)) {
-    // If not authorized for this role, redirect to appropriate home
-    if (user.role === 'admin') return <Navigate to="/admin/dashboard" replace />;
-    if (user.role === 'employer') return <Navigate to="/employer/dashboard" replace />;
-    return <Navigate to="/" replace />;
+    return (
+      <UnauthorizedRedirect
+        to={getRoleHomePath(user.role)}
+        message="Bạn không có quyền truy cập vào trang này."
+      />
+    );
   }
 
   return children;
@@ -69,7 +90,8 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, roles }) => {
 const EmployerFeatureRoute: React.FC<{
   feature: EmployerFeatureType;
   children: React.ReactElement;
-}> = ({ feature, children }) => {
+  allowAdmin?: boolean;
+}> = ({ feature, children, allowAdmin = false }) => {
   const { user, isAuthenticated, isLoading } = useAuthStore();
 
   if (isLoading || (isAuthenticated && !user)) {
@@ -81,7 +103,24 @@ const EmployerFeatureRoute: React.FC<{
   }
 
   if (isAuthenticated && user?.role === 'admin') {
-    return <AdminLayout>{children}</AdminLayout>;
+    if (allowAdmin) {
+      return <AdminLayout>{children}</AdminLayout>;
+    }
+    return (
+      <UnauthorizedRedirect
+        to="/admin/dashboard"
+        message="Chức năng đăng tin tuyển dụng chỉ dành cho tài khoản Nhà tuyển dụng."
+      />
+    );
+  }
+
+  if (isAuthenticated && user?.role === 'candidate') {
+    return (
+      <UnauthorizedRedirect
+        to="/"
+        message="Tài khoản Ứng viên không có quyền truy cập khu vực Nhà tuyển dụng."
+      />
+    );
   }
 
   return (
@@ -164,6 +203,30 @@ const App: React.FC = () => {
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/ai/recommendations"
+            element={
+              <ProtectedRoute roles={['candidate']}>
+                <JobRecommendationsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/ai/cv-analyzer"
+            element={
+              <ProtectedRoute roles={['candidate']}>
+                <CVAnalyzerPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/ai/interview"
+            element={
+              <ProtectedRoute roles={['candidate']}>
+                <AIInterviewPage />
+              </ProtectedRoute>
+            }
+          />
         </Route>
 
         {/* Auth routes without main header/footer */}
@@ -174,7 +237,7 @@ const App: React.FC = () => {
         <Route
           path="/employer/post-job"
           element={
-            <EmployerFeatureRoute feature="post-job">
+            <EmployerFeatureRoute feature="post-job" allowAdmin={false}>
               <PostJobPage />
             </EmployerFeatureRoute>
           }
@@ -182,7 +245,7 @@ const App: React.FC = () => {
         <Route
           path="/employer/jobs"
           element={
-            <EmployerFeatureRoute feature="manage-jobs">
+            <EmployerFeatureRoute feature="manage-jobs" allowAdmin={true}>
               <ManageJobsPage />
             </EmployerFeatureRoute>
           }
@@ -190,7 +253,7 @@ const App: React.FC = () => {
         <Route
           path="/employer/candidates"
           element={
-            <EmployerFeatureRoute feature="candidates">
+            <EmployerFeatureRoute feature="candidates" allowAdmin={true}>
               <CandidatesPage />
             </EmployerFeatureRoute>
           }
@@ -208,7 +271,7 @@ const App: React.FC = () => {
           <Route index element={<PostJobPage />} />
         </Route>
 
-        {/* Protected Employer Routes (EmployerLayout) */}
+        {/* Protected Employer-Only Routes (EmployerLayout) */}
         <Route
           path="/employer"
           element={
@@ -219,6 +282,7 @@ const App: React.FC = () => {
         >
           <Route index element={<Navigate to="/employer/dashboard" replace />} />
           <Route path="dashboard" element={<EmployerDashboard />} />
+          <Route path="premium" element={<EmployerPremiumPage />} />
         </Route>
 
         {/* Admin Routes (AdminLayout) */}
@@ -233,6 +297,7 @@ const App: React.FC = () => {
           <Route index element={<Navigate to="/admin/dashboard" replace />} />
           <Route path="dashboard" element={<AdminDashboard />} />
           <Route path="users" element={<AdminUsersPage />} />
+          <Route path="companies" element={<AdminCompaniesPage />} />
           <Route path="job-categories" element={<AdminCategoriesPage />} />
           <Route path="pending-jobs" element={<AdminPendingJobsPage />} />
           <Route path="analytics" element={<AdminAnalyticsPage />} />

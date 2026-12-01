@@ -6,6 +6,7 @@ import { companyService } from '@/services/companyService';
 import { jobService } from '@/services/jobService';
 import JobCard from '@/components/jobs/JobCard';
 import Spinner from '@/components/common/Spinner';
+import PremiumBadge from '@/components/common/PremiumBadge';
 
 const CompanyDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -20,12 +21,10 @@ const CompanyDetailPage: React.FC = () => {
         setLoading(true);
         const [compRes, jobsRes] = await Promise.all([
           companyService.getCompany(id),
-          jobService.getJobs({ limit: 50 })
+          jobService.getJobs({ company_id: id, limit: 100 })
         ]);
         setCompany(compRes.company || compRes.data || null);
-        // Filter jobs belonging to this company
-        const allJobs = jobsRes.data || [];
-        setJobs(allJobs.filter((j: Job) => j.company_id === id));
+        setJobs(jobsRes.data || []);
       } catch (err) {
         console.error('Failed to load company detail', err);
       } finally {
@@ -76,9 +75,14 @@ const CompanyDetailPage: React.FC = () => {
           </div>
 
           <div className="flex-1">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 dark:text-white">
-              {company.company_name}
-            </h1>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 dark:text-white">
+                {company.company_name}
+              </h1>
+              {Boolean(company.is_premium) && (
+                <PremiumBadge plan={company.premium_plan || 'vip'} size="md" />
+              )}
+            </div>
             <p className="text-sm font-medium text-primary-600 dark:text-primary-400 mt-1">
               {company.industry || 'Công nghệ thông tin & Viễn thông'}
             </p>

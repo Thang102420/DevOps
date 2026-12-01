@@ -13,13 +13,14 @@ import {
   Upload,
   ArrowLeft,
   ExternalLink,
-  ShieldCheck
+  ShieldCheck,
+  Sparkles
 } from 'lucide-react';
 import { Job } from '@/types';
 import { jobService } from '@/services/jobService';
 import { applicationService } from '@/services/applicationService';
 import useAuthStore from '@/store/authStore';
-import { formatSalary } from '@/components/jobs/JobCard';
+import { formatSalary, jobTypeLabels, levelLabels } from '@/components/jobs/JobCard';
 import Modal from '@/components/common/Modal';
 import Spinner from '@/components/common/Spinner';
 import toast from 'react-hot-toast';
@@ -31,22 +32,37 @@ const JobDetailPage: React.FC = () => {
 
   const [job, setJob] = useState<Job | null>(null);
   const [loading, setLoading] = useState(true);
+  const [logoError, setLogoError] = useState(false);
 
   // Apply Modal state
   const [applyModalOpen, setApplyModalOpen] = useState(false);
-  const [useProfileCV, setUseProfileCV] = useState(true);
+  const [useProfileCV, setUseProfileCV] = useState(Boolean(profile?.cv_url));
   const [cvFile, setCvFile] = useState<File | null>(null);
   const [coverLetter, setCoverLetter] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [applied, setApplied] = useState(false);
 
   useEffect(() => {
+    setUseProfileCV(Boolean(profile?.cv_url));
+  }, [profile?.cv_url]);
+
+  useEffect(() => {
     if (!id) return;
+    setLogoError(false);
+    setApplied(false);
     const fetchJob = async () => {
       try {
         setLoading(true);
-        const res = await jobService.getJob(id);
-        setJob(res.job || res.data || null);
+        const [jobRes, appsRes] = await Promise.all([
+          jobService.getJob(id),
+          isAuthenticated && user?.role === 'candidate'
+            ? applicationService.getMyApplications({ limit: 100 }).catch(() => ({ data: [] as any[] }))
+            : Promise.resolve({ data: [] as any[] }),
+        ]);
+        setJob(jobRes.job || jobRes.data || null);
+        if ((appsRes.data || []).some((app) => app.job_id === id)) {
+          setApplied(true);
+        }
       } catch (err: any) {
         toast.error('Không tìm thấy thông tin công việc.');
       } finally {
@@ -54,7 +70,7 @@ const JobDetailPage: React.FC = () => {
       }
     };
     fetchJob();
-  }, [id]);
+  }, [id, isAuthenticated, user?.role]);
 
   const handleOpenApplyModal = () => {
     if (!isAuthenticated) {
@@ -75,6 +91,11 @@ const JobDetailPage: React.FC = () => {
 
     if (!useProfileCV && !cvFile) {
       toast.error('Vui lòng đính kèm file CV của bạn.');
+      return;
+    }
+
+    if (useProfileCV && !profile?.cv_url) {
+      toast.error('Bạn chưa có CV trong hồ sơ. Vui lòng tải file CV lên.');
       return;
     }
 
@@ -118,6 +139,20 @@ const JobDetailPage: React.FC = () => {
     );
   }
 
+  const companyId = job.company?.id || job.company_id;
+  const companyName = job.company?.company_name || job.company_name || 'Công ty tuyển dụng';
+  const companyLogo = job.company?.logo || job.company_logo;
+  const companyIndustry = job.company?.industry || job.company_industry || 'Công nghệ thông tin';
+  const companyDescription = job.company?.description || job.company_description || 'Chưa cập nhật giới thiệu công ty.';
+  const companySize = job.company?.size || job.company_size || 'Đang cập nhật';
+  const companyLocation = job.company?.location || job.company_location || job.location || 'Toàn quốc';
+  const companyWebsite = job.company?.website || job.company_website;
+
+  const requirementLines = (job.requirements || '')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*[-•*]\s*/, '').trim())
+    .filter(Boolean);
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
       {/* Back button */}
@@ -134,8 +169,13 @@ const JobDetailPage: React.FC = () => {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="flex items-start gap-5">
             <div className="w-20 h-20 rounded-2xl bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 overflow-hidden flex items-center justify-center flex-shrink-0">
-              {job.company?.logo ? (
-                <img src={job.company.logo} alt={job.company.company_name} className="w-full h-full object-cover" />
+              {companyLogo && !logoError ? (
+                <img
+                  src={companyLogo}
+                  alt={companyName}
+                  className="w-full h-full object-cover"
+                  onError={() => setLogoError(true)}
+                />
               ) : (
                 <Building2 className="w-10 h-10 text-gray-400" />
               )}
@@ -147,13 +187,19 @@ const JobDetailPage: React.FC = () => {
               </h1>
 
               <div className="flex flex-wrap items-center gap-3 mt-2">
-                <Link
-                  to={`/companies/${job.company?.id}`}
-                  className="font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400 text-sm flex items-center gap-1"
-                >
-                  {job.company?.company_name}
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </Link>
+                {companyId ? (
+                  <Link
+                    to={`/companies/${companyId}`}
+                    className="font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400 text-sm flex items-center gap-1"
+                  >
+                    {companyName}
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                ) : (
+                  <span className="font-semibold text-gray-700 dark:text-gray-300 text-sm">
+                    {companyName}
+                  </span>
+                )}
                 <span className="text-gray-300 dark:text-gray-700">•</span>
                 <span className="text-xs text-gray-500 flex items-center gap-1">
                   <MapPin className="w-3.5 h-3.5" />
@@ -171,18 +217,34 @@ const JobDetailPage: React.FC = () => {
                   {formatSalary(job.salary_min, job.salary_max)}
                 </span>
                 <span className="px-3 py-1 bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 font-medium text-xs rounded-lg">
-                  {job.job_type.toUpperCase()}
+                  {jobTypeLabels[job.job_type] || job.job_type}
                 </span>
-                <span className="px-3 py-1 bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 font-medium text-xs rounded-lg capitalize">
-                  {job.level}
-                </span>
+                {job.level && (
+                  <span className="px-3 py-1 bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 font-medium text-xs rounded-lg">
+                    {levelLabels[job.level] || job.level}
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
           {/* Action Button */}
-          <div className="flex-shrink-0">
-            {applied ? (
+          <div className="flex-shrink-0 flex flex-col gap-2">
+            {isAuthenticated && user?.role !== 'candidate' ? (
+              <div className="flex flex-col items-start md:items-end gap-1.5">
+                <button
+                  disabled
+                  className="w-full md:w-auto px-6 py-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 font-semibold flex items-center justify-center gap-2 cursor-not-allowed border border-gray-200 dark:border-gray-700 text-sm"
+                  title="Chức năng ứng tuyển chỉ dành cho tài khoản Ứng viên (UV)"
+                >
+                  <Send className="w-4 h-4 opacity-50" />
+                  <span>Chỉ dành cho Ứng viên</span>
+                </button>
+                <span className="text-[11px] text-gray-400">
+                  Đang đăng nhập với vai trò {user?.role === 'admin' ? 'Quản trị viên (QTV)' : 'Nhà tuyển dụng (NTD)'}
+                </span>
+              </div>
+            ) : applied ? (
               <button
                 disabled
                 className="w-full md:w-auto px-8 py-3.5 rounded-xl bg-emerald-600 text-white font-semibold flex items-center justify-center gap-2 cursor-not-allowed"
@@ -198,6 +260,16 @@ const JobDetailPage: React.FC = () => {
                 <Send className="w-4 h-4" />
                 <span>Ứng tuyển ngay</span>
               </button>
+            )}
+
+            {(!isAuthenticated || user?.role === 'candidate') && (
+              <Link
+                to={`/ai/cv-analyzer?jobId=${job.id}`}
+                className="w-full md:w-auto px-4 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>AI So khớp CV với tin này</span>
+              </Link>
             )}
           </div>
         </div>
@@ -225,9 +297,20 @@ const JobDetailPage: React.FC = () => {
                 <ShieldCheck className="w-5 h-5 text-primary-600" />
                 <span>Yêu cầu ứng viên</span>
               </h2>
-              <div className="text-sm leading-relaxed text-gray-700 dark:text-gray-300 whitespace-pre-line">
-                {job.requirements}
-              </div>
+              {requirementLines.length > 1 ? (
+                <ul className="space-y-2.5 text-sm leading-relaxed text-gray-700 dark:text-gray-300">
+                  {requirementLines.map((item, idx) => (
+                    <li key={idx} className="flex items-start gap-2.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-primary-500 mt-2 flex-shrink-0" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="text-sm leading-relaxed text-gray-700 dark:text-gray-300 whitespace-pre-line">
+                  {job.requirements}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -242,38 +325,43 @@ const JobDetailPage: React.FC = () => {
             <div className="space-y-4">
               <div className="flex items-center gap-3">
                 <div className="w-12 h-12 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 overflow-hidden flex items-center justify-center flex-shrink-0">
-                  {job.company?.logo ? (
-                    <img src={job.company.logo} alt={job.company.company_name} className="w-full h-full object-cover" />
+                  {companyLogo && !logoError ? (
+                    <img
+                      src={companyLogo}
+                      alt={companyName}
+                      className="w-full h-full object-cover"
+                      onError={() => setLogoError(true)}
+                    />
                   ) : (
                     <Building2 className="w-6 h-6 text-gray-400" />
                   )}
                 </div>
                 <div>
                   <h4 className="font-semibold text-sm text-gray-900 dark:text-white">
-                    {job.company?.company_name}
+                    {companyName}
                   </h4>
-                  <p className="text-xs text-gray-500">{job.company?.industry || 'Công nghệ thông tin'}</p>
+                  <p className="text-xs text-gray-500">{companyIndustry}</p>
                 </div>
               </div>
 
               <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed line-clamp-4">
-                {job.company?.description || 'Chưa cập nhật giới thiệu công ty.'}
+                {companyDescription}
               </p>
 
               <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2 text-xs">
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span className="text-gray-500">Quy mô:</span>
-                  <span className="font-medium text-gray-800 dark:text-gray-200">{job.company?.size || 'Đang cập nhật'}</span>
+                  <span className="font-medium text-gray-800 dark:text-gray-200 text-right">{companySize}</span>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span className="text-gray-500">Địa chỉ:</span>
-                  <span className="font-medium text-gray-800 dark:text-gray-200">{job.company?.location || 'Toàn quốc'}</span>
+                  <span className="font-medium text-gray-800 dark:text-gray-200 text-right">{companyLocation}</span>
                 </div>
-                {job.company?.website && (
-                  <div className="flex justify-between">
+                {companyWebsite && (
+                  <div className="flex justify-between gap-2">
                     <span className="text-gray-500">Website:</span>
                     <a
-                      href={job.company.website}
+                      href={companyWebsite}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-primary-600 hover:underline flex items-center gap-1 font-medium"
@@ -284,13 +372,15 @@ const JobDetailPage: React.FC = () => {
                 )}
               </div>
 
-              <Link
-                to={`/companies/${job.company?.id}`}
-                className="w-full mt-4 py-2.5 px-4 bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
-              >
-                <span>Xem trang công ty</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </Link>
+              {companyId && (
+                <Link
+                  to={`/companies/${companyId}`}
+                  className="w-full mt-4 py-2.5 px-4 bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+                >
+                  <span>Xem trang công ty</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              )}
             </div>
           </div>
         </div>

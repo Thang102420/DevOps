@@ -23,6 +23,7 @@ import { categoryService } from '@/services/categoryService';
 import { companyService } from '@/services/companyService';
 import JobCard from '@/components/jobs/JobCard';
 import Spinner from '@/components/common/Spinner';
+import useAuthStore from '@/store/authStore';
 
 const categoryIconMap: Record<string, React.ReactNode> = {
   Code: <Code className="w-6 h-6 text-indigo-500" />,
@@ -39,25 +40,31 @@ const popularKeywords = ['React', 'Node.js', 'UI/UX', 'Python', 'Marketing', 'Ja
 
 const HomePage: React.FC = () => {
   const navigate = useNavigate();
+  const { user, isAuthenticated } = useAuthStore();
   const [keyword, setKeyword] = useState('');
   const [location, setLocation] = useState('');
   const [featuredJobs, setFeaturedJobs] = useState<Job[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
+  const [totalJobsCount, setTotalJobsCount] = useState(0);
+  const [totalCompaniesCount, setTotalCompaniesCount] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchData = async () => {
       try {
         setLoading(true);
-        const [jobsRes, catsRes, compsRes] = await Promise.all([
+        const [featuredRes, jobsSummaryRes, catsRes, compsRes] = await Promise.all([
           jobService.getFeaturedJobs(),
+          jobService.getJobs({ page: 1, limit: 1 }),
           categoryService.getCategories(),
-          companyService.getCompanies({ limit: 4 })
+          companyService.getCompanies({ limit: 6 })
         ]);
-        setFeaturedJobs(jobsRes.data || []);
+        setFeaturedJobs(featuredRes.data || []);
+        setTotalJobsCount(jobsSummaryRes.pagination?.total || (featuredRes.data?.length || 0));
         setCategories(catsRes.data || []);
         setCompanies(compsRes.data || []);
+        setTotalCompaniesCount(compsRes.pagination?.total || (compsRes.data?.length || 0));
       } catch (err) {
         console.error('Failed to load homepage data', err);
       } finally {
@@ -95,7 +102,7 @@ const HomePage: React.FC = () => {
           </h1>
 
           <p className="mt-4 sm:mt-6 text-base sm:text-lg text-gray-600 dark:text-gray-300 max-w-2xl mx-auto">
-            Hơn 10,000+ công việc hàng đầu từ các tập đoàn công nghệ và doanh nghiệp uy tín đang chờ đón bạn.
+            Khám phá hàng loạt cơ hội việc làm hấp dẫn từ các doanh nghiệp công nghệ và đối tác tuyển dụng uy tín hàng đầu.
           </p>
 
           {/* Search Box */}
@@ -104,6 +111,9 @@ const HomePage: React.FC = () => {
               <div className="flex-1 relative flex items-center">
                 <Search className="w-5 h-5 absolute left-4 text-gray-400" />
                 <input
+                  id="home-search-keyword"
+                  name="keyword"
+                  aria-label="Tìm kiếm vị trí công việc, kỹ năng hoặc công ty"
                   type="text"
                   placeholder="Vị trí công việc, kỹ năng hoặc công ty..."
                   value={keyword}
@@ -115,6 +125,9 @@ const HomePage: React.FC = () => {
               <div className="md:w-64 relative flex items-center">
                 <MapPin className="w-5 h-5 absolute left-4 text-gray-400" />
                 <select
+                  id="home-search-location"
+                  name="location"
+                  aria-label="Chọn địa điểm làm việc"
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
                   className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-800/60 rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white border-0"
@@ -158,20 +171,26 @@ const HomePage: React.FC = () => {
           {/* Quick Metrics */}
           <div className="mt-12 grid grid-cols-2 sm:grid-cols-4 gap-4 max-w-4xl mx-auto">
             <div className="p-4 rounded-xl bg-white/70 dark:bg-gray-900/60 backdrop-blur border border-gray-100 dark:border-gray-800 text-center">
-              <div className="text-2xl font-bold text-gray-900 dark:text-white">5,000+</div>
-              <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Việc làm mới</div>
+              <div className="text-2xl font-bold text-gray-900 dark:text-white">
+                {totalJobsCount > 0 ? `${totalJobsCount}+` : '...'}
+              </div>
+              <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Việc làm đang mở</div>
             </div>
             <div className="p-4 rounded-xl bg-white/70 dark:bg-gray-900/60 backdrop-blur border border-gray-100 dark:border-gray-800 text-center">
-              <div className="text-2xl font-bold text-gray-900 dark:text-white">1,200+</div>
+              <div className="text-2xl font-bold text-gray-900 dark:text-white">
+                {totalCompaniesCount > 0 ? `${totalCompaniesCount}+` : '...'}
+              </div>
               <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Doanh nghiệp tuyển</div>
             </div>
             <div className="p-4 rounded-xl bg-white/70 dark:bg-gray-900/60 backdrop-blur border border-gray-100 dark:border-gray-800 text-center">
-              <div className="text-2xl font-bold text-gray-900 dark:text-white">250,000+</div>
-              <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Ứng viên tin cậy</div>
+              <div className="text-2xl font-bold text-gray-900 dark:text-white">
+                {categories.length > 0 ? categories.length : 8}
+              </div>
+              <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Ngành nghề đa dạng</div>
             </div>
             <div className="p-4 rounded-xl bg-white/70 dark:bg-gray-900/60 backdrop-blur border border-gray-100 dark:border-gray-800 text-center">
-              <div className="text-2xl font-bold text-primary-600 dark:text-primary-400">98%</div>
-              <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Tỷ lệ hài lòng</div>
+              <div className="text-2xl font-bold text-primary-600 dark:text-primary-400">100%</div>
+              <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Miễn phí ứng tuyển</div>
             </div>
           </div>
         </div>
@@ -319,35 +338,104 @@ const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* Employer CTA */}
+      {/* Role-Aware Bottom CTA */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="bg-gradient-to-r from-primary-600 to-indigo-700 rounded-3xl p-8 sm:p-12 text-white shadow-2xl relative overflow-hidden flex flex-col md:flex-row items-center justify-between gap-8">
-          <div className="max-w-xl z-10">
-            <span className="inline-block px-3 py-1 bg-white/20 backdrop-blur rounded-full text-xs font-semibold uppercase tracking-wider mb-3">
-              Dành cho Doanh Nghiệp
-            </span>
-            <h2 className="text-2xl sm:text-4xl font-extrabold leading-tight">
-              Tìm kiếm nhân tài xuất sắc cho doanh nghiệp của bạn
-            </h2>
-            <p className="mt-3 text-white/80 text-sm sm:text-base leading-relaxed">
-              Đăng tin tuyển dụng nhanh chóng, tiếp cận hơn 250,000+ hồ sơ ứng viên chất lượng cao với công cụ quản lý thông minh.
-            </p>
-          </div>
+          {isAuthenticated && user?.role === 'candidate' ? (
+            <>
+              <div className="max-w-xl z-10">
+                <span className="inline-block px-3 py-1 bg-white/20 backdrop-blur rounded-full text-xs font-semibold uppercase tracking-wider mb-3">
+                  Dành cho Ứng Viên
+                </span>
+                <h2 className="text-2xl sm:text-4xl font-extrabold leading-tight">
+                  Nâng cấp hồ sơ CV để chinh phục công việc mơ ước
+                </h2>
+                <p className="mt-3 text-white/80 text-sm sm:text-base leading-relaxed">
+                  Cập nhật kỹ năng, kinh nghiệm làm việc và tải lên CV mới nhất để nhà tuyển dụng hàng đầu dễ dàng tìm thấy bạn.
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-3 z-10 w-full md:w-auto">
+                <Link
+                  to="/profile"
+                  className="bg-white text-primary-700 hover:bg-gray-100 font-semibold px-6 py-3.5 rounded-xl shadow-lg transition-all text-center text-sm"
+                >
+                  Hoàn thiện Hồ sơ & CV
+                </Link>
+                <Link
+                  to="/applied-jobs"
+                  className="bg-white/10 hover:bg-white/20 border border-white/20 text-white font-semibold px-6 py-3.5 rounded-xl transition-all text-center text-sm"
+                >
+                  Xem việc đã ứng tuyển
+                </Link>
+              </div>
+            </>
+          ) : isAuthenticated && user?.role === 'admin' ? (
+            <>
+              <div className="max-w-xl z-10">
+                <span className="inline-block px-3 py-1 bg-white/20 backdrop-blur rounded-full text-xs font-semibold uppercase tracking-wider mb-3">
+                  Quản Trị Hệ Thống
+                </span>
+                <h2 className="text-2xl sm:text-4xl font-extrabold leading-tight">
+                  Giám sát và kiểm duyệt toàn bộ sàn tuyển dụng
+                </h2>
+                <p className="mt-3 text-white/80 text-sm sm:text-base leading-relaxed">
+                  Phê duyệt tin đăng mới, quản lý tài khoản doanh nghiệp VIP, ứng viên và theo dõi báo cáo tăng trưởng.
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-3 z-10 w-full md:w-auto">
+                <Link
+                  to="/admin/dashboard"
+                  className="bg-white text-primary-700 hover:bg-gray-100 font-semibold px-6 py-3.5 rounded-xl shadow-lg transition-all text-center text-sm"
+                >
+                  Vào Trang Quản Trị
+                </Link>
+                <Link
+                  to="/admin/pending-jobs"
+                  className="bg-white/10 hover:bg-white/20 border border-white/20 text-white font-semibold px-6 py-3.5 rounded-xl transition-all text-center text-sm"
+                >
+                  Duyệt tin tuyển dụng
+                </Link>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="max-w-xl z-10">
+                <span className="inline-block px-3 py-1 bg-white/20 backdrop-blur rounded-full text-xs font-semibold uppercase tracking-wider mb-3">
+                  Dành cho Doanh Nghiệp
+                </span>
+                <h2 className="text-2xl sm:text-4xl font-extrabold leading-tight">
+                  Tìm kiếm nhân tài xuất sắc cho doanh nghiệp của bạn
+                </h2>
+                <p className="mt-3 text-white/80 text-sm sm:text-base leading-relaxed">
+                  Đăng tin tuyển dụng nhanh chóng, tiếp cận hơn 250,000+ hồ sơ ứng viên chất lượng cao với công cụ quản lý thông minh.
+                </p>
+              </div>
 
-          <div className="flex flex-col sm:flex-row gap-3 z-10 w-full md:w-auto">
-            <Link
-              to="/employer/post-job"
-              className="bg-white text-primary-700 hover:bg-gray-100 font-semibold px-6 py-3.5 rounded-xl shadow-lg transition-all text-center text-sm"
-            >
-              Đăng tin tuyển dụng ngay
-            </Link>
-            <Link
-              to="/employer/register"
-              className="bg-white/10 hover:bg-white/20 border border-white/20 text-white font-semibold px-6 py-3.5 rounded-xl transition-all text-center text-sm"
-            >
-              Tạo tài khoản nhà tuyển dụng
-            </Link>
-          </div>
+              <div className="flex flex-col sm:flex-row gap-3 z-10 w-full md:w-auto">
+                <Link
+                  to="/employer/post-job"
+                  className="bg-white text-primary-700 hover:bg-gray-100 font-semibold px-6 py-3.5 rounded-xl shadow-lg transition-all text-center text-sm"
+                >
+                  Đăng tin tuyển dụng ngay
+                </Link>
+                {isAuthenticated && user?.role === 'employer' ? (
+                  <Link
+                    to="/employer/dashboard"
+                    className="bg-white/10 hover:bg-white/20 border border-white/20 text-white font-semibold px-6 py-3.5 rounded-xl transition-all text-center text-sm"
+                  >
+                    Vào Kênh Tuyển Dụng
+                  </Link>
+                ) : (
+                  <Link
+                    to="/employer/register"
+                    className="bg-white/10 hover:bg-white/20 border border-white/20 text-white font-semibold px-6 py-3.5 rounded-xl transition-all text-center text-sm"
+                  >
+                    Tạo tài khoản nhà tuyển dụng
+                  </Link>
+                )}
+              </div>
+            </>
+          )}
         </div>
       </section>
     </div>

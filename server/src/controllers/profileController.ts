@@ -13,11 +13,10 @@ export const profileController = {
         return;
       }
 
-      // Parse JSON fields
       const result = {
         ...profile,
         skills: typeof profile.skills === 'string' ? JSON.parse(profile.skills || '[]') : profile.skills,
-        experience: typeof profile.experience === 'string' ? JSON.parse(profile.experience || '[]') : profile.experience
+        experience: typeof profile.experience === 'string' ? JSON.parse(profile.experience || '[]') : profile.experience,
       };
 
       res.json({ profile: result });
@@ -51,7 +50,7 @@ export const profileController = {
       const result = {
         ...updated,
         skills: typeof updated!.skills === 'string' ? JSON.parse(updated!.skills || '[]') : updated!.skills,
-        experience: typeof updated!.experience === 'string' ? JSON.parse(updated!.experience || '[]') : updated!.experience
+        experience: typeof updated!.experience === 'string' ? JSON.parse(updated!.experience || '[]') : updated!.experience,
       };
 
       res.json({ message: 'Cập nhật hồ sơ thành công.', profile: result });
@@ -97,5 +96,5 @@ export const profileController = {
       console.error('Upload avatar error:', error);
       res.status(500).json({ message: 'Lỗi máy chủ nội bộ.' });
     }
-  }
+  },
 };

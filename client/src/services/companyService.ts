@@ -25,6 +25,16 @@ const companyService = {
     });
     return response.data;
   },
+
+  upgradePremium: async (data: { plan: string; duration_months: number }): Promise<{ message: string; company: Company }> => {
+    const response = await api.post<{ message: string; company: Company }>('/companies/premium/upgrade', data);
+    return response.data;
+  },
+
+  getPremiumStatus: async (): Promise<{ is_premium: boolean; premium_plan: string; premium_until: string | null; company: Company }> => {
+    const response = await api.get<{ is_premium: boolean; premium_plan: string; premium_until: string | null; company: Company }>('/companies/premium/status');
+    return response.data;
+  },
 };
 
 export { companyService };

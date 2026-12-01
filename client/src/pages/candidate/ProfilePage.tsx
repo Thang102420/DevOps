@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   User,
   Phone,
@@ -41,14 +42,27 @@ const ProfilePage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [uploadingCV, setUploadingCV] = useState(false);
 
+  const parseJsonList = <T,>(raw: unknown): T[] => {
+    if (Array.isArray(raw)) return raw as T[];
+    if (typeof raw === 'string' && raw.trim()) {
+      try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  };
+
   useEffect(() => {
     if (profile) {
       setFullName(profile.full_name || '');
       setPhone(profile.phone || '');
       setLocation(profile.location || '');
       setBio(profile.bio || '');
-      setSkills(Array.isArray(profile.skills) ? profile.skills : []);
-      setExperience(Array.isArray(profile.experience) ? profile.experience : []);
+      setSkills(parseJsonList<string>(profile.skills));
+      setExperience(parseJsonList<{ company: string; position: string; from: string; to: string; description: string }>(profile.experience));
       setCvUrl(profile.cv_url || '');
     }
   }, [profile]);
@@ -156,10 +170,12 @@ const ProfilePage: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
+              <label htmlFor="profile-full-name" className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
                 Họ và tên
               </label>
               <input
+                id="profile-full-name"
+                name="full_name"
                 type="text"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
@@ -169,10 +185,12 @@ const ProfilePage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
+              <label htmlFor="profile-phone" className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
                 Số điện thoại
               </label>
               <input
+                id="profile-phone"
+                name="phone"
                 type="text"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
@@ -182,10 +200,12 @@ const ProfilePage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
+              <label htmlFor="profile-email" className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
                 Email tài khoản
               </label>
               <input
+                id="profile-email"
+                name="email"
                 type="email"
                 disabled
                 value={user?.email || ''}
@@ -194,10 +214,12 @@ const ProfilePage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
+              <label htmlFor="profile-location" className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
                 Địa điểm (Tỉnh / Thành phố)
               </label>
               <input
+                id="profile-location"
+                name="location"
                 type="text"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
@@ -208,10 +230,12 @@ const ProfilePage: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
+            <label htmlFor="profile-bio" className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
               Giới thiệu bản thân (Bio)
             </label>
             <textarea
+              id="profile-bio"
+              name="bio"
               rows={3}
               value={bio}
               onChange={(e) => setBio(e.target.value)}
@@ -223,10 +247,28 @@ const ProfilePage: React.FC = () => {
 
         {/* CV Upload Card */}
         <div className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl p-6 sm:p-8 shadow-sm space-y-4">
-          <h2 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
-            <FileText className="w-5 h-5 text-primary-600" />
-            <span>Đính kèm hồ sơ CV (PDF / DOCX)</span>
-          </h2>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
+              <FileText className="w-5 h-5 text-primary-600" />
+              <span>Đính kèm hồ sơ CV (PDF / DOCX)</span>
+            </h2>
+            <div className="flex items-center gap-2">
+              <Link
+                to="/ai/cv-analyzer"
+                className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>AI Phân tích CV</span>
+              </Link>
+              <Link
+                to="/ai/recommendations"
+                className="px-3 py-1.5 rounded-xl bg-primary-50 hover:bg-primary-100 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>AI Gợi ý việc làm</span>
+              </Link>
+            </div>
+          </div>
 
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 bg-gray-50 dark:bg-gray-800/60 rounded-xl border border-dashed border-gray-200 dark:border-gray-700">
             <div className="flex items-center gap-3">
@@ -278,6 +320,9 @@ const ProfilePage: React.FC = () => {
 
           <div className="flex gap-2">
             <input
+              id="profile-new-skill"
+              name="new_skill"
+              aria-label="Kỹ năng chuyên môn mới"
               type="text"
               value={newSkill}
               onChange={(e) => setNewSkill(e.target.value)}

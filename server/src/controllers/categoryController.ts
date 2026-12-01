@@ -5,9 +5,6 @@ import { CategoryModel } from '../models/Category';
 export const categoryController = {
   async getCategories(_req: Request, res: Response): Promise<void> {
     try {
-      const categories = await CategoryModel.findAll();
-
-      // Update job counts
       await CategoryModel.updateAllJobCounts();
       const updatedCategories = await CategoryModel.findAll();
 
@@ -87,5 +84,5 @@ export const categoryController = {
       console.error('Delete category error:', error);
       res.status(500).json({ message: 'Lỗi máy chủ nội bộ.' });
     }
-  }
+  },
 };

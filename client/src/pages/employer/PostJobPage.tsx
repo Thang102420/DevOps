@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Briefcase, FileText, Send, Save } from 'lucide-react';
+import { Briefcase, FileText, Send, Save, Sparkles, Loader2, Plus } from 'lucide-react';
 import { Category, Company, JobType, JobLevel } from '@/types';
 import { jobService } from '@/services/jobService';
 import { categoryService } from '@/services/categoryService';
 import { companyService } from '@/services/companyService';
+import { aiService } from '@/services/aiService';
 import useAuthStore from '@/store/authStore';
 import Spinner from '@/components/common/Spinner';
 import toast from 'react-hot-toast';
@@ -34,6 +35,10 @@ const PostJobPage: React.FC = () => {
   const [deadline, setDeadline] = useState('');
   const [description, setDescription] = useState('');
   const [requirements, setRequirements] = useState('');
+  const [aiKeywords, setAiKeywords] = useState('');
+  const [aiLoadingMode, setAiLoadingMode] = useState<string | null>(null);
+  const [suggestedSkills, setSuggestedSkills] = useState<string[]>([]);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   useEffect(() => {
     const loadData = async () => {
@@ -127,6 +132,55 @@ const PostJobPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleAIAssist = async (mode: 'generate' | 'rewrite' | 'skills') => {
+    if (!title.trim() && !description.trim()) {
+      toast.error('Vui lòng nhập tiêu đề công việc trước khi dùng Trợ lý AI.');
+      return;
+    }
+    setAiError(null);
+    const catName = categories.find((c) => c.id === categoryId)?.name || '';
+    try {
+      setAiLoadingMode(mode);
+      const res = await aiService.employerJobAssistant({
+        mode,
+        title: title.trim(),
+        category: catName,
+        level,
+        location,
+        jobType,
+        description,
+        requirements,
+        keywords: aiKeywords.trim(),
+      });
+      if (mode !== 'skills') {
+        if (res.description) setDescription(res.description);
+        if (res.requirements) setRequirements(res.requirements);
+      }
+      if (res.suggestedSkills && res.suggestedSkills.length > 0) {
+        setSuggestedSkills(res.suggestedSkills);
+      }
+      toast.success(
+        mode === 'generate'
+          ? 'AI đã tạo xong mô tả và yêu cầu công việc!'
+          : mode === 'rewrite'
+          ? 'AI đã viết lại nội dung tuyển dụng chuyên nghiệp hơn!'
+          : 'AI đã gợi ý các kỹ năng cốt lõi cho vị trí này!'
+      );
+    } catch (err: any) {
+      setAiError(err.message || 'Không thể kết nối AI Assistant.');
+      toast.error(err.message || 'Không thể kết nối AI Assistant.');
+    } finally {
+      setAiLoadingMode(null);
+    }
+  };
+
+  const handleAppendSkill = (skill: string) => {
+    if (requirements.toLowerCase().includes(skill.toLowerCase())) return;
+    setRequirements((prev) =>
+      prev.trim() ? `${prev.trim()}\n- Thành thạo ${skill}` : `- Thành thạo ${skill}`
+    );
   };
 
   if (initialLoading) {
@@ -306,10 +360,82 @@ const PostJobPage: React.FC = () => {
 
         {/* Content Card */}
         <div className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl p-6 sm:p-8 shadow-sm space-y-5">
-          <h2 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
-            <FileText className="w-5 h-5 text-primary-600" />
-            <span>Mô tả và Yêu cầu chi tiết</span>
-          </h2>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
+              <FileText className="w-5 h-5 text-primary-600" />
+              <span>Mô tả và Yêu cầu chi tiết</span>
+            </h2>
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Hỗ trợ soạn thảo bằng AI</span>
+            </span>
+          </div>
+
+          {/* AI Assistant Toolbar */}
+          <div className="p-4 rounded-xl bg-indigo-50/60 dark:bg-indigo-950/20 border border-indigo-200/70 dark:border-indigo-800/50 space-y-3">
+            <div className="flex flex-col md:flex-row gap-2">
+              <input
+                id="ai-jd-keywords"
+                type="text"
+                value={aiKeywords}
+                onChange={(e) => setAiKeywords(e.target.value)}
+                placeholder="Gợi ý thêm cho AI (VD: React, Docker, team 10 người, thưởng tháng 13...)"
+                className="flex-1 px-3 py-2 text-xs bg-white dark:bg-gray-900 border border-indigo-200 dark:border-indigo-800 rounded-xl outline-none text-gray-800 dark:text-gray-200"
+              />
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(aiLoadingMode)}
+                  onClick={() => handleAIAssist('generate')}
+                  className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  {aiLoadingMode === 'generate' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                  <span>Tạo mô tả AI</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(aiLoadingMode)}
+                  onClick={() => handleAIAssist('rewrite')}
+                  className="px-3 py-2 rounded-xl bg-white dark:bg-gray-900 border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  {aiLoadingMode === 'rewrite' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                  <span>Viết lại chuyên nghiệp</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(aiLoadingMode)}
+                  onClick={() => handleAIAssist('skills')}
+                  className="px-3 py-2 rounded-xl bg-white dark:bg-gray-900 border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  {aiLoadingMode === 'skills' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                  <span>Gợi ý kỹ năng</span>
+                </button>
+              </div>
+            </div>
+
+            {aiError && (
+              <p className="text-xs text-red-600 dark:text-red-400">{aiError}</p>
+            )}
+
+            {suggestedSkills.length > 0 && (
+              <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                  Kỹ năng AI gợi ý (bấm để thêm vào yêu cầu):
+                </span>
+                {suggestedSkills.map((skill) => (
+                  <button
+                    key={skill}
+                    type="button"
+                    onClick={() => handleAppendSkill(skill)}
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-gray-900 border border-indigo-200 dark:border-indigo-700 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 inline-flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>{skill}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
           <div>
             <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wider mb-1.5">

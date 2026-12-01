@@ -72,13 +72,19 @@ const AppliedJobsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800 text-sm">
-                {applications.map((app) => (
+                {applications.map((app) => {
+                  const jobTitle = app.job?.title || app.job_title || 'Vị trí tuyển dụng';
+                  const companyName = app.job?.company?.company_name || app.company_name || 'Công ty tuyển dụng';
+                  const companyLogo = app.job?.company?.logo || app.company_logo;
+                  const companyId = app.job?.company?.id || app.company_id;
+
+                  return (
                   <tr key={app.id} className="hover:bg-gray-50/60 dark:hover:bg-gray-800/40 transition-colors">
                     <td className="py-4 px-6">
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 flex items-center justify-center overflow-hidden flex-shrink-0">
-                          {app.job?.company?.logo ? (
-                            <img src={app.job.company.logo} alt="" className="w-full h-full object-cover" />
+                          {companyLogo ? (
+                            <img src={companyLogo} alt={companyName} className="w-full h-full object-cover" />
                           ) : (
                             <Building2 className="w-5 h-5 text-gray-400" />
                           )}
@@ -88,11 +94,20 @@ const AppliedJobsPage: React.FC = () => {
                             to={`/jobs/${app.job_id}`}
                             className="font-bold text-gray-900 dark:text-white hover:text-primary-600 dark:hover:text-primary-400 line-clamp-1 transition-colors"
                           >
-                            {app.job?.title || 'Vị trí tuyển dụng'}
+                            {jobTitle}
                           </Link>
-                          <p className="text-xs text-gray-500 line-clamp-1 mt-0.5">
-                            {app.job?.company?.company_name || 'Công ty tuyển dụng'}
-                          </p>
+                          {companyId ? (
+                            <Link
+                              to={`/companies/${companyId}`}
+                              className="block text-xs text-gray-500 hover:text-primary-600 line-clamp-1 mt-0.5 transition-colors"
+                            >
+                              {companyName}
+                            </Link>
+                          ) : (
+                            <p className="text-xs text-gray-500 line-clamp-1 mt-0.5">
+                              {companyName}
+                            </p>
+                          )}
                         </div>
                       </div>
                     </td>
@@ -112,6 +127,7 @@ const AppliedJobsPage: React.FC = () => {
                       <div className="flex items-center justify-end gap-2">
                         {app.cover_letter && (
                           <button
+                            type="button"
                             onClick={() => setSelectedApp(app)}
                             className="p-1.5 text-gray-500 hover:text-primary-600 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
                             title="Xem thư giới thiệu"
@@ -129,7 +145,8 @@ const AppliedJobsPage: React.FC = () => {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -141,12 +158,12 @@ const AppliedJobsPage: React.FC = () => {
         <Modal
           isOpen={!!selectedApp}
           onClose={() => setSelectedApp(null)}
-          title={`Thư giới thiệu: ${selectedApp.job?.title}`}
+          title={`Thư giới thiệu: ${selectedApp.job?.title || selectedApp.job_title || 'Vị trí tuyển dụng'}`}
           size="md"
         >
           <div className="space-y-4">
             <div className="p-3 bg-gray-50 dark:bg-gray-800 rounded-xl text-xs text-gray-500">
-              Công ty: <span className="font-semibold text-gray-800 dark:text-gray-200">{selectedApp.job?.company?.company_name}</span>
+              Công ty: <span className="font-semibold text-gray-800 dark:text-gray-200">{selectedApp.job?.company?.company_name || selectedApp.company_name || 'Công ty tuyển dụng'}</span>
             </div>
             <div className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-line leading-relaxed p-2">
               {selectedApp.cover_letter}

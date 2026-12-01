@@ -1,23 +1,36 @@
 import React, { useEffect, useState } from 'react';
-import { FileCheck, CheckCircle2, XCircle, Building2, MapPin, Calendar, Eye, AlertCircle } from 'lucide-react';
+import { FileCheck, CheckCircle2, XCircle, Building2, MapPin, Calendar, Eye, AlertCircle, Search } from 'lucide-react';
 import { Job } from '@/types';
 import { adminService } from '@/services/adminService';
-import { formatSalary } from '@/components/jobs/JobCard';
+import { formatSalary, jobTypeLabels } from '@/components/jobs/JobCard';
 import Spinner from '@/components/common/Spinner';
 import EmptyState from '@/components/common/EmptyState';
 import Modal from '@/components/common/Modal';
+import Pagination from '@/components/common/Pagination';
 import toast from 'react-hot-toast';
 
 const AdminPendingJobsPage: React.FC = () => {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalJobs, setTotalJobs] = useState(0);
 
-  const fetchPendingJobs = async () => {
+  const fetchPendingJobs = async (targetPage: number = page, keyword: string = search) => {
     try {
       setLoading(true);
-      const res = await adminService.getPendingJobs({ limit: 50 });
+      const res = await adminService.getPendingJobs({
+        page: targetPage,
+        limit: 10,
+        search: keyword.trim() || undefined,
+      });
       setJobs(res.data || []);
+      if (res.pagination) {
+        setTotalPages(res.pagination.totalPages || 1);
+        setTotalJobs(res.pagination.total || 0);
+      }
     } catch (err) {
       console.error('Failed to load pending jobs', err);
     } finally {
@@ -26,15 +39,18 @@ const AdminPendingJobsPage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchPendingJobs();
-  }, []);
+    const timer = window.setTimeout(() => {
+      fetchPendingJobs(page, search);
+    }, search ? 300 : 0);
+    return () => window.clearTimeout(timer);
+  }, [page, search]);
 
   const handleApprove = async (id: string) => {
     try {
       await adminService.approveJob(id);
       toast.success('Đã duyệt tin tuyển dụng thành công! Tin sẽ hiển thị trên trang chủ.');
       if (selectedJob?.id === id) setSelectedJob(null);
-      fetchPendingJobs();
+      fetchPendingJobs(page, search);
     } catch (err) {
       toast.error('Không thể duyệt tin.');
     }
@@ -45,7 +61,7 @@ const AdminPendingJobsPage: React.FC = () => {
       await adminService.rejectJob(id);
       toast.success('Đã từ chối tin tuyển dụng.');
       if (selectedJob?.id === id) setSelectedJob(null);
-      fetchPendingJobs();
+      fetchPendingJobs(page, search);
     } catch (err) {
       toast.error('Không thể từ chối tin.');
     }
@@ -54,13 +70,32 @@ const AdminPendingJobsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-extrabold text-gray-900 dark:text-white">
-          Duyệt tin tuyển dụng
-        </h1>
-        <p className="text-xs sm:text-sm text-gray-500 mt-1">
-          Kiểm duyệt nội dung tin đăng từ các nhà tuyển dụng trước khi xuất bản rộng rãi.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-extrabold text-gray-900 dark:text-white">
+            Duyệt tin tuyển dụng
+          </h1>
+          <p className="text-xs sm:text-sm text-gray-500 mt-1">
+            Kiểm duyệt nội dung tin đăng từ các nhà tuyển dụng ({totalJobs} tin đang chờ).
+          </p>
+        </div>
+
+        <div className="relative w-full sm:w-80">
+          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            id="admin-pending-search"
+            name="search"
+            aria-label="Tìm tin chờ duyệt theo tiêu đề, công ty hoặc địa điểm"
+            type="text"
+            placeholder="Tìm tiêu đề, công ty, địa điểm..."
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            className="w-full pl-10 pr-3.5 py-2 text-xs bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
+          />
+        </div>
       </div>
 
       {loading ? (
@@ -111,7 +146,7 @@ const AdminPendingJobsPage: React.FC = () => {
                       {formatSalary(job.salary_min, job.salary_max)}
                     </span>
                     <span>•</span>
-                    <span className="capitalize">{job.job_type}</span>
+                    <span>{jobTypeLabels[job.job_type] || job.job_type}</span>
                     <span>•</span>
                     <span>Ngày gửi: {new Date(job.created_at).toLocaleDateString('vi-VN')}</span>
                   </div>
@@ -121,6 +156,7 @@ const AdminPendingJobsPage: React.FC = () => {
               {/* Actions */}
               <div className="flex items-center gap-2 self-end md:self-auto flex-shrink-0">
                 <button
+                  type="button"
                   onClick={() => setSelectedJob(job)}
                   className="px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-semibold flex items-center gap-1.5 transition-colors"
                 >
@@ -129,6 +165,7 @@ const AdminPendingJobsPage: React.FC = () => {
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => handleReject(job.id)}
                   className="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 dark:bg-red-950/40 dark:hover:bg-red-900/60 text-xs font-semibold flex items-center gap-1.5 transition-colors"
                 >
@@ -137,6 +174,7 @@ const AdminPendingJobsPage: React.FC = () => {
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => handleApprove(job.id)}
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md transition-all"
                 >
@@ -146,6 +184,19 @@ const AdminPendingJobsPage: React.FC = () => {
               </div>
             </div>
           ))}
+
+          {totalPages > 1 && (
+            <div className="pt-4">
+              <Pagination
+                currentPage={page}
+                totalPages={totalPages}
+                onPageChange={(nextPage) => {
+                  setPage(nextPage);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
+            </div>
+          )}
         </div>
       )}
 

@@ -1,0 +1,1017 @@
+import { Response } from 'express';
+import { AuthRequest } from '../middlewares/auth';
+import { db } from '../config/database';
+import { AIError, aiService } from '../services/aiService';
+import {
+  AICandidateEvaluationModel,
+  AIConversationModel,
+  AICVAnalysisModel,
+  AIInterviewModel,
+  AIJobRecommendationModel,
+  AIMessageModel,
+} from '../models/AIModels';
+import { ProfileModel } from '../models/Profile';
+import { JobModel } from '../models/Job';
+import { ApplicationModel } from '../models/Application';
+import { CompanyModel } from '../models/Company';
+import { extractCVFromBuffer, extractCVFromStoredUrl, redactSensitivePII } from '../utils/cvParser';
+
+function handleAIError(res: Response, error: any, context: string): void {
+  if (error instanceof AIError) {
+    res.status(error.statusCode).json({ message: error.message });
+    return;
+  }
+  console.error(`${context}:`, error?.message || error);
+  res.status(500).json({ message: 'Không thể xử lý yêu cầu AI lúc này. Vui lòng thử lại.' });
+}
+
+function safeParseJson<T>(raw: any, fallback: T): T {
+  if (raw === null || raw === undefined) return fallback;
+  if (typeof raw !== 'string') return raw as T;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+const CHAT_STOP_WORDS = new Set([
+  'tìm', 'giúp', 'mình', 'tôi', 'bạn', 'việc', 'làm', 'công', 'cần', 'muốn', 'đang', 'tuyển',
+  'trên', 'web', 'website', 'cho', 'với', 'nào', 'của', 'các', 'những', 'tư', 'vấn', 'hãy',
+  'về', 'nhé', 'này', 'đó', 'không', 'được', 'hiện', 'tại', 'xin', 'chào', 'nhờ', 'xem',
+]);
+
+async function fetchApprovedJobsContext(keyword?: string, limit: number = 25): Promise<any[]> {
+  const cleanKw = (keyword || '').trim();
+  if (cleanKw) {
+    const tokens = cleanKw
+      .replace(/[?!.,;:()[\]{}'"]/g, ' ')
+      .split(/\s+/)
+      .map((t) => t.trim())
+      .filter((t) => t.length >= 2 && !CHAT_STOP_WORDS.has(t.toLowerCase()))
+      .slice(0, 6);
+
+    if (tokens.length > 0) {
+      const likeConds = tokens
+        .map(() => '(j.title LIKE ? OR j.requirements LIKE ? OR j.location LIKE ? OR cat.name LIKE ?)')
+        .join(' OR ');
+      const params: any[] = [limit];
+      tokens.forEach((tok) => {
+        const pattern = `%${tok}%`;
+        params.push(pattern, pattern, pattern, pattern);
+      });
+
+      const matched = await db.all(
+        `SELECT TOP (?) j.id, j.title, j.description, j.requirements, j.salary_min, j.salary_max,
+                j.location, j.job_type, j.level, j.deadline,
+                c.id as company_id, c.company_name, c.logo as company_logo, cat.name as category_name
+         FROM jobs j
+         LEFT JOIN companies c ON j.company_id = c.id
+         LEFT JOIN categories cat ON j.category_id = cat.id
+         WHERE j.status = 'approved' AND (${likeConds})
+         ORDER BY c.is_premium DESC, j.created_at DESC`,
+        params
+      );
+      if (matched.length >= 1) {
+        return matched;
+      }
+    }
+  }
+
+  return db.all(
+    `SELECT TOP (?) j.id, j.title, j.description, j.requirements, j.salary_min, j.salary_max,
+            j.location, j.job_type, j.level, j.deadline,
+            c.id as company_id, c.company_name, c.logo as company_logo, cat.name as category_name
+     FROM jobs j
+     LEFT JOIN companies c ON j.company_id = c.id
+     LEFT JOIN categories cat ON j.category_id = cat.id
+     WHERE j.status = 'approved'
+     ORDER BY c.is_premium DESC, j.created_at DESC`,
+    [limit]
+  );
+}
+
+async function hydrateJobsByIds(ids: string[]): Promise<any[]> {
+  const cleanIds = Array.from(new Set((ids || []).filter((id) => typeof id === 'string' && id.trim())));
+  if (cleanIds.length === 0) return [];
+  const placeholders = cleanIds.map(() => '?').join(',');
+  return db.all(
+    `SELECT j.id, j.title, j.salary_min, j.salary_max, j.location, j.job_type, j.level,
+            c.id as company_id, c.company_name, c.logo as company_logo, cat.name as category_name
+     FROM jobs j
+     LEFT JOIN companies c ON j.company_id = c.id
+     LEFT JOIN categories cat ON j.category_id = cat.id
+     WHERE j.status = 'approved' AND j.id IN (${placeholders})`,
+    cleanIds
+  );
+}
+
+function summarizeJobsForPrompt(jobs: any[]): string {
+  return JSON.stringify(
+    jobs.map((j) => ({
+      id: j.id,
+      title: j.title,
+      company: j.company_name,
+      category: j.category_name,
+      location: j.location,
+      job_type: j.job_type,
+      level: j.level,
+      salary_min: j.salary_min,
+      salary_max: j.salary_max,
+      requirements: (j.requirements || '').slice(0, 350),
+      description: (j.description || '').slice(0, 300),
+    }))
+  );
+}
+
+export const aiController = {
+  /**
+   * Public/authenticated safe status endpoint (never reveals API keys).
+   */
+  async getStatus(_req: AuthRequest, res: Response): Promise<void> {
+    res.json(aiService.getConfigStatus());
+  },
+
+  /**
+   * Feature 1: AI Smart Job Recommendations
+   */
+  async getJobRecommendations(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const userId = req.user!.id;
+      const { desiredRole = '', industry = '', salaryMin, location = '', consentConfirmed } = req.body;
+
+      if (!consentConfirmed) {
+        res.status(400).json({
+          message: 'Vui lòng xác nhận đồng ý gửi dữ liệu kỹ năng/hồ sơ (đã ẩn thông tin liên hệ) tới AI.',
+        });
+        return;
+      }
+
+      const [profile, latestCV, appliedRes] = await Promise.all([
+        ProfileModel.findByUserId(userId),
+        AICVAnalysisModel.findLatestByUser(userId),
+        ApplicationModel.findByCandidate(userId, 1, 20),
+      ]);
+
+      const skills = safeParseJson<string[]>(profile?.skills, []);
+      const experience = safeParseJson<any[]>(profile?.experience, []);
+      const appliedTitles = (appliedRes.applications || []).map((a: any) => a.job_title).filter(Boolean);
+
+      let cvSnippet = latestCV?.extracted_text || '';
+      if (!cvSnippet && profile?.cv_url) {
+        const parsed = await extractCVFromStoredUrl(profile.cv_url).catch(() => null);
+        if (parsed?.text) cvSnippet = parsed.text;
+      }
+
+      const keywordSeeds = [desiredRole, industry, location, ...skills.slice(0, 4)].filter(Boolean).join(' ');
+      const candidateJobs = await fetchApprovedJobsContext(keywordSeeds, 15);
+
+      if (candidateJobs.length === 0) {
+        res.json({
+          recommendations: [],
+          profileSuggestions: ['Hiện chưa có tin tuyển dụng đang mở để gợi ý.'],
+        });
+        return;
+      }
+
+      const candidateContext = {
+        desiredRole,
+        industry,
+        expectedSalaryMinVND: salaryMin ? Number(salaryMin) : null,
+        preferredLocation: location || profile?.location || '',
+        profileLocation: profile?.location || '',
+        bio: redactSensitivePII(profile?.bio || ''),
+        skills,
+        experience: experience.map((e) => ({
+          position: e?.position,
+          company: e?.company,
+          from: e?.from,
+          to: e?.to,
+          description: redactSensitivePII(e?.description || ''),
+        })),
+        recentAppliedJobs: appliedTitles,
+        cvSummaryText: redactSensitivePII(cvSnippet).slice(0, 3500),
+      };
+
+      const systemPrompt = [
+        'Bạn là chuyên gia AI tư vấn tuyển dụng của nền tảng Timviec.',
+        'Hãy phân tích hồ sơ ứng viên và CHỈ lựa chọn tối đa 6 công việc phù hợp nhất từ danh sách REAL_JOBS.',
+        'Tuyệt đối KHÔNG tự bịa jobId hoặc công việc ngoài REAL_JOBS.',
+        'Trả lời hoàn toàn bằng tiếng Việt dưới dạng JSON hợp lệ theo schema:',
+        '{',
+        '  "recommendations": [',
+        '    {',
+        '      "jobId": "string (phải khớp đúng id trong REAL_JOBS)",',
+        '      "matchScore": number (0-100),',
+        '      "explanation": "string (giải thích cụ thể tại sao phù hợp với kỹ năng, kinh nghiệm, lương, địa điểm)",',
+        '      "missingSkills": ["string"]',
+        '    }',
+        '  ],',
+        '  "profileSuggestions": ["string (gợi ý cải thiện hồ sơ/kỹ năng cụ thể)"]',
+        '}',
+      ].join('\n');
+
+      const userPrompt = `HỒ SƠ ỨNG VIÊN:\n${JSON.stringify(candidateContext)}\n\nREAL_JOBS:\n${summarizeJobsForPrompt(candidateJobs)}`;
+
+      const aiResult = await aiService.generateJson<{
+        recommendations: Array<{
+          jobId: string;
+          matchScore: number;
+          explanation: string;
+          missingSkills: string[];
+        }>;
+        profileSuggestions: string[];
+      }>({ systemPrompt, userPrompt, temperature: 0.25, maxOutputTokens: 2500 });
+
+      const jobMap = new Map(candidateJobs.map((j) => [j.id, j]));
+      const hydrated = (aiResult.recommendations || [])
+        .filter((rec) => rec?.jobId && jobMap.has(rec.jobId))
+        .slice(0, 8)
+        .map((rec) => {
+          const job = jobMap.get(rec.jobId)!;
+          return {
+            jobId: rec.jobId,
+            matchScore: Math.max(0, Math.min(100, Math.round(Number(rec.matchScore) || 0))),
+            explanation: rec.explanation || '',
+            missingSkills: Array.isArray(rec.missingSkills) ? rec.missingSkills : [],
+            job: {
+              id: job.id,
+              title: job.title,
+              company_id: job.company_id,
+              company_name: job.company_name,
+              company_logo: job.company_logo,
+              category_name: job.category_name,
+              location: job.location,
+              job_type: job.job_type,
+              level: job.level,
+              salary_min: job.salary_min,
+              salary_max: job.salary_max,
+              deadline: job.deadline,
+            },
+          };
+        })
+        .sort((a, b) => b.matchScore - a.matchScore);
+
+      const resultPayload = {
+        recommendations: hydrated,
+        profileSuggestions: Array.isArray(aiResult.profileSuggestions) ? aiResult.profileSuggestions : [],
+      };
+
+      const saved = await AIJobRecommendationModel.create({
+        user_id: userId,
+        preferences: { desiredRole, industry, salaryMin, location },
+        recommendations: resultPayload,
+      });
+
+      res.json({
+        id: saved.id,
+        created_at: saved.created_at,
+        preferences: { desiredRole, industry, salaryMin, location },
+        ...resultPayload,
+      });
+    } catch (error: any) {
+      handleAIError(res, error, 'AI job recommendations error');
+    }
+  },
+
+  async getLatestJobRecommendations(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const latest = await AIJobRecommendationModel.findLatestByUser(req.user!.id);
+      if (!latest) {
+        res.json({ record: null });
+        return;
+      }
+      const parsedRecs = safeParseJson(latest.recommendations_json, { recommendations: [], profileSuggestions: [] });
+      res.json({
+        record: {
+          id: latest.id,
+          created_at: latest.created_at,
+          preferences: safeParseJson(latest.preferences_json, {}),
+          ...parsedRecs,
+        },
+      });
+    } catch (error: any) {
+      handleAIError(res, error, 'Get latest recommendations error');
+    }
+  },
+
+  /**
+   * Feature 2: AI CV Analyzer (Non-destructive: never modifies original profile CV)
+   */
+  async analyzeCV(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const userId = req.user!.id;
+      const useProfileCV = req.body.useProfileCV === 'true' || req.body.useProfileCV === true;
+      const targetJobId = (req.body.targetJobId || '').trim() || null;
+      const consentConfirmed = req.body.consentConfirmed === 'true' || req.body.consentConfirmed === true;
+
+      if (!consentConfirmed) {
+        res.status(400).json({
+          message: 'Vui lòng xác nhận đồng ý gửi nội dung CV (đã ẩn SĐT/email) đến dịch vụ AI để phân tích.',
+        });
+        return;
+      }
+
+      let cvContent = null;
+      if (req.file) {
+        cvContent = await extractCVFromBuffer(req.file.buffer, req.file.originalname, req.file.mimetype);
+      } else if (useProfileCV) {
+        const profile = await ProfileModel.findByUserId(userId);
+        if (!profile?.cv_url) {
+          res.status(400).json({ message: 'Hồ sơ của bạn chưa có CV đính kèm. Vui lòng tải file CV lên để phân tích.' });
+          return;
+        }
+        cvContent = await extractCVFromStoredUrl(profile.cv_url);
+      }
+
+      if (!cvContent || (!cvContent.text && !cvContent.inlineBase64)) {
+        res.status(400).json({
+          message: 'Vui lòng tải lên file CV hợp lệ (PDF, DOC, DOCX, PNG, JPG) hoặc chọn CV từ hồ sơ.',
+        });
+        return;
+      }
+
+      let targetJob: any = null;
+      if (targetJobId) {
+        targetJob = await JobModel.findById(targetJobId);
+        if (!targetJob) {
+          res.status(404).json({ message: 'Không tìm thấy tin tuyển dụng mục tiêu để so sánh.' });
+          return;
+        }
+      }
+
+      const systemPrompt = [
+        'Bạn là chuyên gia phân tích CV & nhân sự cao cấp tại Timviec.',
+        'Hãy đọc nội dung CV ứng viên (thông tin liên hệ nhạy cảm đã được ẩn) và phân tích trung thực, chi tiết.',
+        'KHÔNG tự ý bịa thông tin không có trong CV.',
+        'Trả về JSON hợp lệ bằng tiếng Việt theo đúng cấu trúc:',
+        '{',
+        '  "summary": "string (tóm tắt hồ sơ ứng viên)",',
+        '  "completenessScore": number (0-100 đánh giá mức độ đầy đủ của CV),',
+        '  "extractedSkills": ["string"],',
+        '  "extractedExperience": ["string (tóm tắt từng kinh nghiệm làm việc/dự án nhận diện được)"],',
+        '  "strengths": ["string"],',
+        '  "weaknesses": ["string (điểm cần cải thiện)"],',
+        '  "improvementSuggestions": ["string (đề xuất chỉnh sửa cụ thể để CV nổi bật hơn)"],',
+        '  "jobComparison": ',
+        targetJob
+          ? '{ "matchScore": number (0-100), "matchedRequirements": ["string"], "missingRequirements": ["string"], "tailoringTips": ["string"] }'
+          : 'null',
+        '}',
+      ].join('\n');
+
+      const jdBlock = targetJob
+        ? `\n\nTIN TUYỂN DỤNG SO SÁNH:\nTiêu đề: ${targetJob.title}\nCông ty: ${targetJob.company_name}\nCấp bậc: ${targetJob.level}\nMô tả: ${targetJob.description}\nYêu cầu: ${targetJob.requirements}`
+        : '';
+
+      const userPrompt = cvContent.text
+        ? `NỘI DUNG CV (${cvContent.fileName}):\n${cvContent.text}${jdBlock}`
+        : `Hãy đọc file CV đính kèm (${cvContent.fileName}), trích xuất thông tin và phân tích theo JSON yêu cầu.${jdBlock}`;
+
+      const analysis = await aiService.generateJson<any>({
+        systemPrompt,
+        userPrompt,
+        temperature: 0.25,
+        maxOutputTokens: 2800,
+        inlineAttachment: cvContent.inlineBase64
+          ? { mimeType: cvContent.mimeType, base64Data: cvContent.inlineBase64 }
+          : undefined,
+      });
+
+      const saved = await AICVAnalysisModel.create({
+        user_id: userId,
+        job_id: targetJobId,
+        source_file_name: cvContent.fileName,
+        extracted_text: cvContent.text || '[CV dạng hình ảnh / scan đã phân tích trực tiếp]',
+        analysis,
+      });
+
+      res.json({
+        id: saved.id,
+        created_at: saved.created_at,
+        source_file_name: saved.source_file_name,
+        job_id: saved.job_id,
+        job_title: targetJob?.title || null,
+        analysis,
+      });
+    } catch (error: any) {
+      handleAIError(res, error, 'AI analyze CV error');
+    }
+  },
+
+  async getCVAnalyses(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const rows = await AICVAnalysisModel.listByUser(req.user!.id, 10);
+      res.json({
+        data: rows.map((r) => ({
+          id: r.id,
+          job_id: r.job_id,
+          job_title: r.job_title,
+          company_name: r.company_name,
+          source_file_name: r.source_file_name,
+          analysis: safeParseJson(r.analysis_json, {}),
+          created_at: r.created_at,
+        })),
+      });
+    } catch (error: any) {
+      handleAIError(res, error, 'Get CV analyses error');
+    }
+  },
+
+  /**
+   * Feature 3: AI Career & Job Advisor Chatbot (Multi-turn, DB-grounded)
+   */
+  async listConversations(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const conversations = await AIConversationModel.listByUser(req.user!.id, 20);
+      res.json({ data: conversations });
+    } catch (error: any) {
+      handleAIError(res, error, 'List conversations error');
+    }
+  },
+
+  async getConversationMessages(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const conv = await AIConversationModel.findByIdAndUser(req.params.id, req.user!.id);
+      if (!conv) {
+        res.status(404).json({ message: 'Không tìm thấy cuộc trò chuyện.' });
+        return;
+      }
+
+      const rawMsgs = await AIMessageModel.listByConversation(conv.id, 60);
+      const allJobIds: string[] = [];
+      const parsedMsgs = rawMsgs.map((m) => {
+        const jobIds = safeParseJson<string[]>(m.recommended_job_ids, []);
+        allJobIds.push(...jobIds);
+        return { ...m, recommendedJobIds: jobIds };
+      });
+
+      const hydratedJobs = await hydrateJobsByIds(allJobIds);
+      const jobMap = new Map(hydratedJobs.map((j) => [j.id, j]));
+
+      res.json({
+        conversation: conv,
+        messages: parsedMsgs.map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          recommendedJobs: m.recommendedJobIds.map((id) => jobMap.get(id)).filter(Boolean),
+          created_at: m.created_at,
+        })),
+      });
+    } catch (error: any) {
+      handleAIError(res, error, 'Get conversation messages error');
+    }
+  },
+
+  async deleteConversation(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const deleted = await AIConversationModel.deleteByUser(req.params.id, req.user!.id);
+      if (!deleted) {
+        res.status(404).json({ message: 'Không tìm thấy cuộc trò chuyện.' });
+        return;
+      }
+      res.json({ message: 'Đã xóa cuộc trò chuyện.' });
+    } catch (error: any) {
+      handleAIError(res, error, 'Delete conversation error');
+    }
+  },
+
+  async chat(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const userId = req.user!.id;
+      const { conversationId, message } = req.body;
+      const cleanMessage = (message || '').trim();
+
+      if (!cleanMessage) {
+        res.status(400).json({ message: 'Vui lòng nhập nội dung câu hỏi.' });
+        return;
+      }
+      if (cleanMessage.length > 2000) {
+        res.status(400).json({ message: 'Tin nhắn không được vượt quá 2000 ký tự.' });
+        return;
+      }
+
+      let conv = conversationId
+        ? await AIConversationModel.findByIdAndUser(conversationId, userId)
+        : undefined;
+
+      if (conversationId && !conv) {
+        res.status(404).json({ message: 'Không tìm thấy cuộc trò chuyện hoặc bạn không có quyền truy cập.' });
+        return;
+      }
+
+      if (!conv) {
+        const title = cleanMessage.slice(0, 60) + (cleanMessage.length > 60 ? '...' : '');
+        conv = await AIConversationModel.create(userId, title);
+      }
+
+      const [prevMessages, realJobs, profile] = await Promise.all([
+        AIMessageModel.listByConversation(conv.id, 12),
+        fetchApprovedJobsContext(cleanMessage, 15),
+        req.user!.role === 'candidate' ? ProfileModel.findByUserId(userId) : Promise.resolve(undefined),
+      ]);
+
+      const historyTurns = prevMessages.map((m) => ({
+        role: m.role,
+        content: m.content,
+      }));
+
+      const candidateProfileBrief = profile
+        ? {
+            skills: safeParseJson<string[]>(profile.skills, []),
+            location: profile.location || '',
+          }
+        : null;
+
+      const systemPrompt = [
+        'Bạn là Trợ lý AI Tuyển dụng & Định hướng Nghề nghiệp của website Timviec.',
+        'Bạn hỗ trợ: tư vấn định hướng nghề nghiệp, giải đáp tuyển dụng, tìm kiếm việc làm, giải thích yêu cầu JD, hướng dẫn viết CV, chuẩn bị phỏng vấn và đề xuất kỹ năng cần học.',
+        'QUY TẮC BẮT BUỘC:',
+        '1. Trả lời bằng tiếng Việt rõ ràng, thân thiện, có cấu trúc gạch đầu dòng dễ đọc.',
+        '2. Khi gợi ý việc làm trên hệ thống, CHỈ được giới thiệu công việc thực tế có trong danh sách REAL_JOBS_IN_DB bên dưới. Tuyệt đối KHÔNG tự bịa việc làm hoặc công ty không có trong REAL_JOBS_IN_DB.',
+        '3. Nếu không có việc phù hợp trong REAL_JOBS_IN_DB, hãy nói thật với người dùng thay vì bịa.',
+        '4. NẾU trong "reply" có nhắc đến bất kỳ công việc nào từ REAL_JOBS_IN_DB, BẮT BUỘC phải copy chính xác "id" (UUID) của các công việc đó vào mảng "recommendedJobIds" để người dùng bấm xem trực tiếp.',
+        '5. Trả về JSON hợp lệ theo định dạng:',
+        '{',
+        '  "reply": "string (nội dung câu trả lời chi tiết bằng tiếng Việt)",',
+        '  "recommendedJobIds": ["string (tối đa 4 id lấy chính xác từ REAL_JOBS_IN_DB nếu liên quan câu hỏi, hoặc mảng rỗng [])"]',
+        '}',
+      ].join('\n');
+
+      const contextBlock = [
+        candidateProfileBrief ? `THÔNG TIN KỸ NĂNG NGƯỜI DÙNG: ${JSON.stringify(candidateProfileBrief)}` : '',
+        `REAL_JOBS_IN_DB:\n${summarizeJobsForPrompt(realJobs)}`,
+        `CÂU HỎI NGƯỜI DÙNG:\n${redactSensitivePII(cleanMessage)}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const aiResp = await aiService.generateJson<{ reply: string; recommendedJobIds?: string[] }>({
+        systemPrompt,
+        userPrompt: contextBlock,
+        history: historyTurns,
+        temperature: 0.4,
+        maxOutputTokens: 2048,
+      });
+
+      const validIdSet = new Set(realJobs.map((j) => j.id));
+      let matchedJobIds = Array.from(
+        new Set((aiResp.recommendedJobIds || []).filter((id) => validIdSet.has(id)))
+      ).slice(0, 4);
+
+      if (matchedJobIds.length === 0 && aiResp.reply) {
+        const lowerReply = aiResp.reply.toLowerCase();
+        matchedJobIds = realJobs
+          .filter((j) => j.title && lowerReply.includes(j.title.toLowerCase()))
+          .slice(0, 3)
+          .map((j) => j.id);
+      }
+
+      const userMsg = await AIMessageModel.create({
+        conversation_id: conv.id,
+        role: 'user',
+        content: cleanMessage,
+      });
+
+      const assistantMsg = await AIMessageModel.create({
+        conversation_id: conv.id,
+        role: 'assistant',
+        content: aiResp.reply || 'Xin lỗi, tôi chưa thể tạo phản hồi phù hợp.',
+        recommended_job_ids: matchedJobIds,
+      });
+
+      const recommendedJobs = realJobs
+        .filter((j) => matchedJobIds.includes(j.id))
+        .map((j) => ({
+          id: j.id,
+          title: j.title,
+          company_id: j.company_id,
+          company_name: j.company_name,
+          company_logo: j.company_logo,
+          location: j.location,
+          salary_min: j.salary_min,
+          salary_max: j.salary_max,
+          job_type: j.job_type,
+        }));
+
+      res.json({
+        conversation: conv,
+        userMessage: userMsg,
+        assistantMessage: {
+          ...assistantMsg,
+          recommendedJobs,
+        },
+      });
+    } catch (error: any) {
+      handleAIError(res, error, 'AI chat error');
+    }
+  },
+
+  /**
+   * Feature 4: AI Mock Interview Coach
+   */
+  async startInterview(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const userId = req.user!.id;
+      const { roleTitle, industry = 'Công nghệ thông tin', level = 'junior', jobId = null } = req.body;
+
+      let effectiveRole = (roleTitle || '').trim();
+      let jobContext = '';
+      if (jobId) {
+        const job = await JobModel.findById(jobId);
+        if (job) {
+          effectiveRole = effectiveRole || job.title;
+          jobContext = `\nTham chiếu tin tuyển dụng thực tế:\nTiêu đề: ${job.title}\nMô tả: ${job.description}\nYêu cầu: ${job.requirements}`;
+        }
+      }
+
+      if (!effectiveRole) {
+        res.status(400).json({ message: 'Vui lòng chọn hoặc nhập vị trí công việc muốn luyện phỏng vấn.' });
+        return;
+      }
+
+      const systemPrompt = [
+        'Bạn là chuyên gia phỏng vấn kỹ thuật & nhân sự cấp cao tại Timviec.',
+        'Hãy thiết kế 5 câu hỏi phỏng vấn thực tế bằng tiếng Việt cho vị trí, ngành nghề và cấp bậc được yêu cầu.',
+        'Trả về JSON hợp lệ theo schema:',
+        '{',
+        '  "questions": [',
+        '    {',
+        '      "index": 1,',
+        '      "question": "string (câu hỏi phỏng vấn)",',
+        '      "focus": "string (kỹ năng/năng lực câu hỏi đang kiểm tra)",',
+        '      "tip": "string (gợi ý ngắn giúp ứng viên định hướng câu trả lời)"',
+        '    }',
+        '  ]',
+        '}',
+      ].join('\n');
+
+      const userPrompt = `Vị trí: ${effectiveRole}\nNgành nghề: ${industry}\nCấp bậc: ${level}${jobContext}`;
+
+      const generated = await aiService.generateJson<{ questions: any[] }>({
+        systemPrompt,
+        userPrompt,
+        temperature: 0.5,
+        maxOutputTokens: 2048,
+      });
+
+      const questions = (generated.questions || []).slice(0, 6).map((q, idx) => ({
+        index: idx + 1,
+        question: q.question || '',
+        focus: q.focus || '',
+        tip: q.tip || '',
+      }));
+
+      const session = await AIInterviewModel.create({
+        user_id: userId,
+        job_id: jobId,
+        role_title: effectiveRole,
+        industry,
+        level,
+        questions,
+      });
+
+      res.status(201).json({
+        session: {
+          ...session,
+          questions,
+          answers: [],
+        },
+      });
+    } catch (error: any) {
+      handleAIError(res, error, 'AI start interview error');
+    }
+  },
+
+  async evaluateInterviewAnswer(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const userId = req.user!.id;
+      const { sessionId } = req.params;
+      const { questionIndex, answer } = req.body;
+      const cleanAnswer = (answer || '').trim();
+
+      if (!cleanAnswer) {
+        res.status(400).json({ message: 'Vui lòng nhập câu trả lời trước khi gửi đánh giá.' });
+        return;
+      }
+
+      const session = await AIInterviewModel.findByIdAndUser(sessionId, userId);
+      if (!session) {
+        res.status(404).json({ message: 'Không tìm thấy phiên luyện phỏng vấn.' });
+        return;
+      }
+
+      const questions = safeParseJson<any[]>(session.questions_json, []);
+      const targetQuestion = questions.find((q) => Number(q.index) === Number(questionIndex));
+      if (!targetQuestion) {
+        res.status(400).json({ message: 'Không tìm thấy câu hỏi tương ứng trong phiên luyện tập.' });
+        return;
+      }
+
+      const systemPrompt = [
+        'Bạn là chuyên gia đánh giá phỏng vấn tại Timviec.',
+        'Hãy phân tích câu trả lời của ứng viên dựa trên vị trí, cấp bậc và câu hỏi phỏng vấn.',
+        'Trả về JSON hợp lệ bằng tiếng Việt với đầy đủ các trường sau:',
+        '{',
+        '  "score": number (0-100),',
+        '  "relevance": "string (đánh giá mức độ phù hợp với trọng tâm câu hỏi)",',
+        '  "missingContent": ["string (các ý/nội dung quan trọng còn thiếu)"],',
+        '  "presentation": "string (nhận xét về cấu trúc & cách trình bày)",',
+        '  "phrasing": "string (nhận xét về khả năng diễn đạt, từ ngữ chuyên môn)",',
+        '  "knowledgeGaps": ["string (những kiến thức cần bổ sung)"],',
+        '  "improvedAnswer": "string (câu trả lời mẫu cải thiện chi tiết bằng tiếng Việt)"',
+        '}',
+      ].join('\n');
+
+      const userPrompt = [
+        `Vị trí: ${session.role_title} | Ngành: ${session.industry} | Cấp bậc: ${session.level}`,
+        `Câu hỏi #${targetQuestion.index}: ${targetQuestion.question}`,
+        `Trọng tâm đánh giá: ${targetQuestion.focus}`,
+        `Câu trả lời của ứng viên:\n${redactSensitivePII(cleanAnswer)}`,
+      ].join('\n\n');
+
+      const feedback = await aiService.generateJson<any>({
+        systemPrompt,
+        userPrompt,
+        temperature: 0.3,
+        maxOutputTokens: 2048,
+      });
+
+      const existingAnswers = safeParseJson<any[]>(session.answers_json, []).filter(
+        (a) => Number(a.questionIndex) !== Number(questionIndex)
+      );
+
+      const entry = {
+        questionIndex: Number(questionIndex),
+        question: targetQuestion.question,
+        answer: cleanAnswer,
+        score: Math.max(0, Math.min(100, Math.round(Number(feedback.score) || 0))),
+        relevance: feedback.relevance || '',
+        missingContent: Array.isArray(feedback.missingContent) ? feedback.missingContent : [],
+        presentation: feedback.presentation || '',
+        phrasing: feedback.phrasing || '',
+        knowledgeGaps: Array.isArray(feedback.knowledgeGaps) ? feedback.knowledgeGaps : [],
+        improvedAnswer: feedback.improvedAnswer || '',
+        evaluatedAt: new Date().toISOString(),
+      };
+
+      const updatedAnswers = [...existingAnswers, entry].sort(
+        (a, b) => a.questionIndex - b.questionIndex
+      );
+      await AIInterviewModel.saveAnswers(session.id, userId, updatedAnswers);
+
+      res.json({ evaluation: entry, answers: updatedAnswers });
+    } catch (error: any) {
+      handleAIError(res, error, 'AI evaluate interview error');
+    }
+  },
+
+  async listInterviewSessions(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const sessions = await AIInterviewModel.listByUser(req.user!.id, 15);
+      res.json({
+        data: sessions.map((s) => ({
+          id: s.id,
+          job_id: s.job_id,
+          role_title: s.role_title,
+          industry: s.industry,
+          level: s.level,
+          questions: safeParseJson(s.questions_json, []),
+          answers: safeParseJson(s.answers_json, []),
+          created_at: s.created_at,
+          updated_at: s.updated_at,
+        })),
+      });
+    } catch (error: any) {
+      handleAIError(res, error, 'List interview sessions error');
+    }
+  },
+
+  /**
+   * Feature 5A & 5B & 5C: Employer JD Assistant (Generate, Rewrite, Suggest Skills)
+   */
+  async employerJobAssistant(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const {
+        mode = 'generate',
+        title = '',
+        category = '',
+        level = 'junior',
+        location = '',
+        jobType = 'full-time',
+        description = '',
+        requirements = '',
+        keywords = '',
+      } = req.body;
+
+      if (!title.trim() && !description.trim()) {
+        res.status(400).json({ message: 'Vui lòng nhập tiêu đề hoặc thông tin cơ bản về công việc.' });
+        return;
+      }
+
+      const modeInstructions: Record<string, string> = {
+        generate: 'Tạo mới mô tả công việc (description), yêu cầu ứng viên (requirements) và đề xuất kỹ năng cần thiết từ thông tin đầu vào.',
+        rewrite: 'Viết lại nội dung mô tả và yêu cầu tuyển dụng hiện có sao cho mạch lạc, thu hút và chuyên nghiệp hơn, đồng thời gợi ý các kỹ năng cốt lõi.',
+        skills: 'Phân tích vị trí & nội dung tuyển dụng để đề xuất danh sách kỹ năng chuyên môn & kỹ năng mềm cần thiết nhất.',
+      };
+
+      const systemPrompt = [
+        'Bạn là chuyên gia AI hỗ trợ Nhà tuyển dụng xây dựng tin tuyển dụng chuyên nghiệp tại Timviec.',
+        modeInstructions[mode] || modeInstructions.generate,
+        'TUYỆT ĐỐI tránh ngôn từ phân biệt đối xử theo độ tuổi, giới tính, ngoại hình, vùng miền, tôn giáo hay tình trạng sức khỏe.',
+        'Trả về JSON hợp lệ bằng tiếng Việt theo schema:',
+        '{',
+        '  "description": "string (mô tả trách nhiệm & phúc lợi rõ ràng)",',
+        '  "requirements": "string (các gạch đầu dòng yêu cầu năng lực, kỹ năng, kinh nghiệm)",',
+        '  "suggestedSkills": ["string (8-12 kỹ năng cốt lõi cần có)"]',
+        '}',
+      ].join('\n');
+
+      const userPrompt = JSON.stringify({
+        mode,
+        title,
+        category,
+        level,
+        location,
+        jobType,
+        keywords,
+        currentDescription: description,
+        currentRequirements: requirements,
+      });
+
+      const result = await aiService.generateJson<{
+        description: string;
+        requirements: string;
+        suggestedSkills: string[];
+      }>({ systemPrompt, userPrompt, temperature: 0.45, maxOutputTokens: 2400 });
+
+      res.json({
+        description: result.description || description,
+        requirements: result.requirements || requirements,
+        suggestedSkills: Array.isArray(result.suggestedSkills) ? result.suggestedSkills : [],
+      });
+    } catch (error: any) {
+      handleAIError(res, error, 'Employer JD assistant error');
+    }
+  },
+
+  /**
+   * Feature 5D & 5E & 5F: Employer Candidate Fit Evaluation & CV Summary
+   * Strictly decision-support only (never auto-rejects or uses protected attributes).
+   */
+  async evaluateCandidate(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const { applicationId } = req.body;
+
+      if (!applicationId) {
+        res.status(400).json({ message: 'Thiếu mã hồ sơ ứng tuyển (applicationId).' });
+        return;
+      }
+
+      const application = await ApplicationModel.findByIdWithDetails(applicationId);
+      if (!application) {
+        res.status(404).json({ message: 'Không tìm thấy hồ sơ ứng tuyển.' });
+        return;
+      }
+
+      // Enforce strict employer ownership / admin authorization
+      if (user.role !== 'admin') {
+        const company = await CompanyModel.findByUserId(user.id);
+        if (!company || company.id !== application.company_id) {
+          res.status(403).json({ message: 'Bạn không có quyền đánh giá hồ sơ ứng viên này.' });
+          return;
+        }
+      }
+
+      const job = await JobModel.findRawById(application.job_id);
+      if (!job) {
+        res.status(404).json({ message: 'Không tìm thấy tin tuyển dụng liên quan.' });
+        return;
+      }
+
+      let cvText = '';
+      let inlineAttachment: { mimeType: string; base64Data: string } | undefined;
+      if (application.cv_file) {
+        const parsedCV = await extractCVFromStoredUrl(application.cv_file).catch(() => null);
+        if (parsedCV?.text) cvText = parsedCV.text;
+        else if (parsedCV?.inlineBase64) {
+          inlineAttachment = { mimeType: parsedCV.mimeType, base64Data: parsedCV.inlineBase64 };
+        }
+      }
+
+      const candidateSkills = safeParseJson<string[]>(application.candidate_skills, []);
+      const candidateExp = safeParseJson<any[]>(application.candidate_experience, []);
+
+      const systemPrompt = [
+        'Bạn là trợ lý AI hỗ trợ sàng lọc & tóm tắt hồ sơ dành cho Nhà tuyển dụng tại Timviec.',
+        'NGUYÊN TẮC ĐẠO ĐỨC & BẢO MẬT BẮT BUỘC:',
+        '1. CHỈ đánh giá dựa trên kỹ năng chuyên môn, kinh nghiệm làm việc, học vấn và mức độ đáp ứng yêu cầu công việc.',
+        '2. TUYỆT ĐỐI KHÔNG suy đoán hoặc đánh giá dựa trên tuổi tác, giới tính, dân tộc, tôn giáo, tình trạng hôn nhân, sức khỏe hay đặc điểm cá nhân.',
+        '3. AI chỉ hỗ trợ tổng hợp thông tin; Nhà tuyển dụng là người đưa ra quyết định tuyển dụng cuối cùng.',
+        'Trả về JSON hợp lệ bằng tiếng Việt theo schema:',
+        '{',
+        '  "matchScore": number (0-100),',
+        '  "fitTier": "Rất phù hợp" | "Phù hợp" | "Cần xem xét thêm",',
+        '  "cvSummary": "string (tóm tắt súc tích năng lực nổi bật của ứng viên để NTD đọc nhanh)",',
+        '  "strengths": ["string"],',
+        '  "gaps": ["string (kỹ năng/kinh nghiệm cần hỏi thêm khi phỏng vấn)"],',
+        '  "interviewFocus": ["string (2-3 gợi ý câu hỏi phỏng vấn cho ứng viên này)"]',
+        '}',
+      ].join('\n');
+
+      const candidateProfileClean = {
+        skills: candidateSkills,
+        bio: redactSensitivePII(application.candidate_bio || ''),
+        experience: candidateExp.map((e) => ({
+          position: e?.position,
+          from: e?.from,
+          to: e?.to,
+          description: redactSensitivePII(e?.description || ''),
+        })),
+        coverLetter: redactSensitivePII(application.cover_letter || ''),
+        cvExtractedText: redactSensitivePII(cvText).slice(0, 6000),
+      };
+
+      const jobRequirementsClean = {
+        title: job.title,
+        level: job.level,
+        job_type: job.job_type,
+        location: job.location,
+        description: job.description,
+        requirements: job.requirements,
+      };
+
+      const userPrompt = `YÊU CẦU CÔNG VIỆC:\n${JSON.stringify(jobRequirementsClean)}\n\nHỒ SƠ NĂNG LỰC ỨNG VIÊN (ĐÃ ẨN THÔNG TIN ĐỊNH DANH CÁ NHÂN):\n${JSON.stringify(candidateProfileClean)}`;
+
+      const aiEval = await aiService.generateJson<any>({
+        systemPrompt,
+        userPrompt,
+        temperature: 0.2,
+        maxOutputTokens: 2048,
+        inlineAttachment,
+      });
+
+      const normalizedEvaluation = {
+        matchScore: Math.max(0, Math.min(100, Math.round(Number(aiEval.matchScore) || 0))),
+        fitTier: aiEval.fitTier || 'Cần xem xét thêm',
+        cvSummary: aiEval.cvSummary || '',
+        strengths: Array.isArray(aiEval.strengths) ? aiEval.strengths : [],
+        gaps: Array.isArray(aiEval.gaps) ? aiEval.gaps : [],
+        interviewFocus: Array.isArray(aiEval.interviewFocus) ? aiEval.interviewFocus : [],
+        disclaimer: 'AI chỉ đóng vai trò hỗ trợ tham khảo đánh giá. Nhà tuyển dụng là người đưa ra quyết định tuyển dụng cuối cùng.',
+      };
+
+      const saved = await AICandidateEvaluationModel.upsert({
+        application_id: application.id,
+        company_id: application.company_id,
+        evaluated_by: user.id,
+        evaluation: normalizedEvaluation,
+      });
+
+      res.json({
+        application_id: application.id,
+        evaluation: normalizedEvaluation,
+        updated_at: saved.updated_at,
+      });
+    } catch (error: any) {
+      handleAIError(res, error, 'AI evaluate candidate error');
+    }
+  },
+
+  async getCandidateEvaluation(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const { applicationId } = req.params;
+
+      const application = await ApplicationModel.findByIdWithDetails(applicationId);
+      if (!application) {
+        res.status(404).json({ message: 'Không tìm thấy đơn ứng tuyển.' });
+        return;
+      }
+
+      if (user.role !== 'admin') {
+        const company = await CompanyModel.findByUserId(user.id);
+        if (!company || company.id !== application.company_id) {
+          res.status(403).json({ message: 'Bạn không có quyền xem đánh giá của ứng viên này.' });
+          return;
+        }
+      }
+
+      const existing = await AICandidateEvaluationModel.findByApplication(applicationId);
+      if (!existing) {
+        res.json({ evaluation: null });
+        return;
+      }
+
+      res.json({
+        application_id: applicationId,
+        evaluation: safeParseJson(existing.evaluation_json, null),
+        updated_at: existing.updated_at,
+      });
+    } catch (error: any) {
+      handleAIError(res, error, 'Get candidate evaluation error');
+    }
+  },
+};

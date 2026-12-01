@@ -9,14 +9,25 @@ import { CategoryModel } from '../models/Category';
 export const adminController = {
   async getDashboard(_req: AuthRequest, res: Response): Promise<void> {
     try {
-      const totalUsers = await UserModel.count();
-      const totalCandidates = await UserModel.countByRole('candidate');
-      const totalEmployers = await UserModel.countByRole('employer');
-      const totalJobs = await JobModel.count();
-      const approvedJobs = await JobModel.count('approved');
-      const pendingJobs = await JobModel.count('pending');
-      const totalApplications = await ApplicationModel.count();
-      const totalCompanies = await CompanyModel.count();
+      const [
+        totalUsers,
+        totalCandidates,
+        totalEmployers,
+        totalJobs,
+        approvedJobs,
+        pendingJobs,
+        totalApplications,
+        totalCompanies,
+      ] = await Promise.all([
+        UserModel.count(),
+        UserModel.countByRole('candidate'),
+        UserModel.countByRole('employer'),
+        JobModel.count(),
+        JobModel.count('approved'),
+        JobModel.count('pending'),
+        ApplicationModel.count(),
+        CompanyModel.count(),
+      ]);
 
       res.json({
         stats: {
@@ -27,8 +38,8 @@ export const adminController = {
           approvedJobs,
           pendingJobs,
           totalApplications,
-          totalCompanies
-        }
+          totalCompanies,
+        },
       });
     } catch (error: any) {
       console.error('Dashboard error:', error);
@@ -52,8 +63,8 @@ export const adminController = {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit)
-        }
+          totalPages: Math.ceil(total / limit),
+        },
       });
     } catch (error: any) {
       console.error('Get users error:', error);
@@ -95,8 +106,9 @@ export const adminController = {
     try {
       const page = parseInt(req.query.page as string) || 1;
       const limit = parseInt(req.query.limit as string) || 20;
+      const search = (req.query.search as string) || undefined;
 
-      const { jobs, total } = await JobModel.findPending(page, limit);
+      const { jobs, total } = await JobModel.findPending(page, limit, search);
 
       res.json({
         data: jobs,
@@ -104,8 +116,8 @@ export const adminController = {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit)
-        }
+          totalPages: Math.ceil(total / limit),
+        },
       });
     } catch (error: any) {
       console.error('Get pending jobs error:', error);
@@ -125,7 +137,6 @@ export const adminController = {
 
       await JobModel.updateStatus(id, 'approved');
 
-      // Update category job count
       if (job.category_id) {
         await CategoryModel.updateJobCount(job.category_id);
       }
@@ -149,7 +160,6 @@ export const adminController = {
 
       await JobModel.updateStatus(id, 'rejected');
 
-      // Update category job count
       if (job.category_id) {
         await CategoryModel.updateJobCount(job.category_id);
       }
@@ -163,17 +173,20 @@ export const adminController = {
 
   async getAnalytics(_req: AuthRequest, res: Response): Promise<void> {
     try {
-      const monthlyJobs = await JobModel.getMonthlyStats(6);
-      const monthlyApplications = await ApplicationModel.getMonthlyStats(6);
-      const monthlyUsers = await UserModel.getMonthlyStats(6);
+      const [monthlyJobs, monthlyApplications, monthlyUsers, applicationsByStatus] = await Promise.all([
+        JobModel.getMonthlyStats(6),
+        ApplicationModel.getMonthlyStats(6),
+        UserModel.getMonthlyStats(6),
+        ApplicationModel.getStatusCounts(),
+      ]);
 
-      const categories = await CategoryModel.findAll();
       await CategoryModel.updateAllJobCounts();
       const updatedCategories = await CategoryModel.findAll();
 
-      const jobsByCategory = updatedCategories.map(cat => ({
+      const jobsByCategory = updatedCategories.map((cat) => ({
         name: cat.name,
-        count: cat.job_count
+        category: cat.name,
+        count: cat.job_count,
       }));
 
       res.json({
@@ -181,12 +194,48 @@ export const adminController = {
           monthlyJobs,
           monthlyApplications,
           monthlyUsers,
-          jobsByCategory
-        }
+          jobsByCategory,
+          applicationsByStatus,
+        },
       });
     } catch (error: any) {
       console.error('Analytics error:', error);
       res.status(500).json({ message: 'Lỗi máy chủ nội bộ.' });
     }
-  }
+  },
+
+  async toggleCompanyPremium(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const { id } = req.params;
+      const { is_premium = true, plan = 'vip' } = req.body;
+
+      let company = await CompanyModel.findByUserId(id);
+      let targetUserId = id;
+
+      if (!company) {
+        const comp = await CompanyModel.findById(id);
+        if (comp) {
+          company = comp;
+          targetUserId = comp.user_id;
+        }
+      }
+
+      if (!company) {
+        res.status(404).json({ message: 'Không tìm thấy công ty của tài khoản này.' });
+        return;
+      }
+
+      const updated = await CompanyModel.togglePremium(targetUserId, Boolean(is_premium), plan);
+
+      res.json({
+        message: is_premium
+          ? 'Đã kích hoạt gói VIP cho công ty thành công.'
+          : 'Đã hủy trạng thái VIP của công ty thành công.',
+        company: updated,
+      });
+    } catch (error: any) {
+      console.error('Toggle company premium error:', error);
+      res.status(500).json({ message: 'Lỗi máy chủ nội bộ.' });
+    }
+  },
 };

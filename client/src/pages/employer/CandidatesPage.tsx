@@ -17,6 +17,9 @@ import StatusBadge from '@/components/common/StatusBadge';
 import Spinner from '@/components/common/Spinner';
 import EmptyState from '@/components/common/EmptyState';
 import Modal from '@/components/common/Modal';
+import Pagination from '@/components/common/Pagination';
+import CandidateCVModal from '@/components/candidates/CandidateCVModal';
+import useAuthStore from '@/store/authStore';
 import toast from 'react-hot-toast';
 
 const statusOptions: { value: ApplicationStatus; label: string }[] = [
@@ -54,6 +57,8 @@ function getCandidatePhone(app: Application): string {
 }
 
 const CandidatesPage: React.FC = () => {
+  const { user } = useAuthStore();
+  const isAdmin = user?.role === 'admin';
   const [searchParams] = useSearchParams();
   const preselectedJobId = searchParams.get('jobId') || '';
 
@@ -65,6 +70,8 @@ const CandidatesPage: React.FC = () => {
   // Filter
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
   const [selectedApp, setSelectedApp] = useState<Application | null>(null);
 
   // Load jobs first
@@ -76,10 +83,8 @@ const CandidatesPage: React.FC = () => {
         setJobs(list);
         if (preselectedJobId) {
           setSelectedJobId(preselectedJobId);
-        } else if (list.length > 0) {
-          setSelectedJobId(list[0].id);
         } else {
-          setLoading(false);
+          setSelectedJobId('all');
         }
       } catch (err) {
         console.error('Failed to load jobs', err);
@@ -89,17 +94,17 @@ const CandidatesPage: React.FC = () => {
     fetchJobs();
   }, [preselectedJobId]);
 
-  // Load applications for selected job
+  // Load applications for selected job or all
   const fetchApplications = async () => {
-    if (!selectedJobId) {
-      setApplications([]);
-      setLoading(false);
-      return;
-    }
     try {
       setLoading(true);
-      const res = await applicationService.getJobApplications(selectedJobId, { limit: 50 });
-      setApplications(res.data || []);
+      if (!selectedJobId || selectedJobId === 'all') {
+        const res = await applicationService.getCompanyApplications({ status: statusFilter || undefined, limit: 100 });
+        setApplications(res.data || []);
+      } else {
+        const res = await applicationService.getJobApplications(selectedJobId, { status: statusFilter || undefined, limit: 100 });
+        setApplications(res.data || []);
+      }
     } catch (err) {
       console.error('Failed to load applications', err);
     } finally {
@@ -136,26 +141,33 @@ const CandidatesPage: React.FC = () => {
     return matchStatus && (name.includes(keyword) || email.includes(keyword) || skills.includes(keyword));
   });
 
+  const totalPages = Math.ceil(filteredApps.length / pageSize) || 1;
+  const paginatedApps = filteredApps.slice((page - 1) * pageSize, page * pageSize);
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-extrabold text-gray-900 dark:text-white">
-            Quản lý hồ sơ ứng viên
+            {isAdmin ? 'Quản lý hồ sơ ứng viên (Toàn sàn)' : 'Quản lý hồ sơ ứng viên'}
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 mt-1">
-            Xem xét, tải CV và cập nhật trạng thái tuyển dụng cho từng ứng viên nộp hồ sơ.
+            {isAdmin
+              ? 'Giám sát, xem CV chi tiết và hỗ trợ xử lý hồ sơ ứng viên trên toàn hệ thống.'
+              : 'Xem xét, tải CV và cập nhật trạng thái tuyển dụng cho từng ứng viên nộp hồ sơ.'}
           </p>
         </div>
 
-        <Link
-          to="/employer/post-job"
-          className="px-4 py-2.5 bg-primary-600 hover:bg-primary-700 text-white font-semibold text-xs rounded-xl shadow-md inline-flex items-center gap-2 self-start sm:self-auto"
-        >
-          <PlusCircle className="w-4 h-4" />
-          <span>Đăng tin tuyển dụng</span>
-        </Link>
+        {!isAdmin && (
+          <Link
+            to="/employer/post-job"
+            className="px-4 py-2.5 bg-primary-600 hover:bg-primary-700 text-white font-semibold text-xs rounded-xl shadow-md inline-flex items-center gap-2 self-start sm:self-auto"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>Đăng tin tuyển dụng</span>
+          </Link>
+        )}
       </div>
 
       {/* Pipeline Summary Pills */}
@@ -202,16 +214,19 @@ const CandidatesPage: React.FC = () => {
             value={selectedJobId}
             onChange={(e) => setSelectedJobId(e.target.value)}
             disabled={jobs.length === 0}
-            className="w-full px-3 py-2 text-xs bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
+            className="w-full px-3 py-2 text-xs bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white font-medium"
           >
             {jobs.length === 0 ? (
               <option value="">Chưa có tin tuyển dụng nào</option>
             ) : (
-              jobs.map((job) => (
-                <option key={job.id} value={job.id}>
-                  {job.company_name ? `${job.title} (${job.company_name})` : job.title}
-                </option>
-              ))
+              <>
+                <option value="all">🌟 Tất cả tin tuyển dụng (Toàn bộ ứng viên)</option>
+                {jobs.map((job) => (
+                  <option key={job.id} value={job.id}>
+                    {job.company_name ? `${job.title} (${job.company_name})` : job.title}
+                  </option>
+                ))}
+              </>
             )}
           </select>
         </div>
@@ -290,7 +305,7 @@ const CandidatesPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800 text-xs">
-                {filteredApps.map((app) => {
+                {paginatedApps.map((app) => {
                   const skills = parseCandidateSkills(app.candidate_skills || app.candidate?.profile?.skills);
                   const email = getCandidateEmail(app);
                   const phone = getCandidatePhone(app);
@@ -298,6 +313,11 @@ const CandidatesPage: React.FC = () => {
                     <tr key={app.id} className="hover:bg-gray-50/60 dark:hover:bg-gray-800/40 transition-colors">
                       <td className="py-4 px-6">
                         <p className="font-bold text-gray-900 dark:text-white">{getCandidateName(app)}</p>
+                        {app.job_title && (
+                          <span className="inline-block my-0.5 px-2 py-0.5 rounded-md bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 text-[10px] font-semibold">
+                            Ứng tuyển: {app.job_title}
+                          </span>
+                        )}
                         {email && <p className="text-[11px] text-gray-500 mt-0.5">{email}</p>}
                         {phone && <p className="text-[11px] text-gray-500">SĐT: {phone}</p>}
                         {skills.length > 0 && (
@@ -346,25 +366,24 @@ const CandidatesPage: React.FC = () => {
                         <div className="flex items-center justify-end gap-2">
                           <button
                             onClick={() => setSelectedApp(app)}
-                            className="px-2.5 py-1.5 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 text-xs font-semibold flex items-center gap-1 hover:bg-gray-200 dark:hover:bg-gray-700"
-                            title="Xem chi tiết hồ sơ"
+                            className="px-3.5 py-1.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all"
+                            title="Mở toàn bộ hồ sơ CV của ứng viên"
                           >
                             <FileText className="w-3.5 h-3.5" />
-                            <span>Chi tiết</span>
+                            <span>Xem CV chi tiết</span>
                           </button>
 
-                          {app.cv_file ? (
+                          {app.cv_file && (
                             <a
                               href={app.cv_file}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="px-3 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs font-semibold flex items-center gap-1 shadow-sm"
+                              download
+                              className="p-1.5 rounded-xl text-gray-500 hover:text-primary-600 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                              title="Tải file PDF gốc"
                             >
-                              <Download className="w-3.5 h-3.5" />
-                              <span>Xem CV</span>
+                              <Download className="w-4 h-4" />
                             </a>
-                          ) : (
-                            <span className="text-gray-400 text-[11px]">Không có CV</span>
                           )}
                         </div>
                       </td>
@@ -374,66 +393,24 @@ const CandidatesPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+
+          {totalPages > 1 && (
+            <div className="p-4 border-t border-gray-100 dark:border-gray-800 flex justify-between items-center text-xs">
+              <span className="text-gray-500">
+                Hiển thị {(page - 1) * pageSize + 1} - {Math.min(page * pageSize, filteredApps.length)} trong {filteredApps.length} hồ sơ
+              </span>
+              <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} />
+            </div>
+          )}
         </div>
       )}
 
-      {/* Candidate Application Detail Modal */}
-      {selectedApp && (
-        <Modal
-          isOpen={!!selectedApp}
-          onClose={() => setSelectedApp(null)}
-          title={`Hồ sơ ứng viên: ${getCandidateName(selectedApp)}`}
-          size="md"
-        >
-          <div className="space-y-4">
-            <div className="text-xs text-gray-500 p-3 bg-gray-50 dark:bg-gray-800 rounded-xl space-y-1.5">
-              <div>
-                Ứng tuyển vị trí:{' '}
-                <span className="font-semibold text-gray-900 dark:text-white">
-                  {selectedJob?.title || selectedApp.job?.title || 'Vị trí tuyển dụng'}
-                </span>
-              </div>
-              {getCandidateEmail(selectedApp) && (
-                <div className="flex items-center gap-1.5">
-                  <Mail className="w-3.5 h-3.5" />
-                  <span>{getCandidateEmail(selectedApp)}</span>
-                </div>
-              )}
-              {getCandidatePhone(selectedApp) && (
-                <div className="flex items-center gap-1.5">
-                  <Phone className="w-3.5 h-3.5" />
-                  <span>{getCandidatePhone(selectedApp)}</span>
-                </div>
-              )}
-            </div>
-
-            {parseCandidateSkills(selectedApp.candidate_skills || selectedApp.candidate?.profile?.skills).length > 0 && (
-              <div>
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Kỹ năng</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {parseCandidateSkills(selectedApp.candidate_skills || selectedApp.candidate?.profile?.skills).map(
-                    (skill) => (
-                      <span
-                        key={skill}
-                        className="px-2.5 py-1 rounded-lg bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 text-xs font-medium"
-                      >
-                        {skill}
-                      </span>
-                    )
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div>
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Thư giới thiệu</p>
-              <div className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-line leading-relaxed p-3 bg-gray-50 dark:bg-gray-800/60 rounded-xl">
-                {selectedApp.cover_letter || 'Ứng viên không để lại thư giới thiệu.'}
-              </div>
-            </div>
-          </div>
-        </Modal>
-      )}
+      {/* Candidate Full CV Modal */}
+      <CandidateCVModal
+        application={selectedApp}
+        onClose={() => setSelectedApp(null)}
+        onStatusChange={handleStatusChange}
+      />
     </div>
   );
 };

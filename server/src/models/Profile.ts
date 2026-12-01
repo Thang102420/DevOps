@@ -1,12 +1,65 @@
-import mongoose, { Schema } from 'mongoose';
-import { newId, plain } from './_helpers';
-export interface IProfile { id:string; user_id:string; full_name:string; phone:string; avatar:string; cv_url:string; bio:string; skills:any; experience:any; location:string; }
-const schema=new Schema({id:{type:String,default:newId,unique:true,index:true},user_id:{type:String,required:true,unique:true,index:true},full_name:{type:String,default:''},phone:{type:String,default:''},avatar:{type:String,default:''},cv_url:{type:String,default:''},bio:{type:String,default:''},skills:{type:Schema.Types.Mixed,default:[]},experience:{type:Schema.Types.Mixed,default:[]},location:{type:String,default:''}},{versionKey:false});
-const Profile=mongoose.models.TvProfile||mongoose.model('TvProfile',schema,'profiles');
-export const ProfileModel={
- async findByUserId(userId:string):Promise<IProfile|undefined>{const d=await Profile.findOne({user_id:userId}).lean();return d?plain<IProfile>(d):undefined;},
- async create(data:{user_id:string;full_name?:string}):Promise<IProfile>{const d=await Profile.create({id:newId(),...data});return plain<IProfile>(d);},
- async update(userId:string,data:Partial<IProfile>):Promise<IProfile|undefined>{const update:any={};for(const k of ['full_name','phone','avatar','cv_url','bio','skills','experience','location'])if((data as any)[k]!==undefined){let v=(data as any)[k];if((k==='skills'||k==='experience')&&typeof v==='string'){try{v=JSON.parse(v)}catch{}}update[k]=v;}if(Object.keys(update).length)await Profile.updateOne({user_id:userId},{$set:update},{upsert:true});return this.findByUserId(userId);},
- async updateAvatar(userId:string,url:string):Promise<void>{await Profile.updateOne({user_id:userId},{$set:{avatar:url}},{upsert:true});},
- async updateCV(userId:string,url:string):Promise<void>{await Profile.updateOne({user_id:userId},{$set:{cv_url:url}},{upsert:true});}
+import { db } from '../config/database';
+import { v4 as uuidv4 } from 'uuid';
+
+export interface IProfile {
+  id: string;
+  user_id: string;
+  full_name: string;
+  phone: string;
+  avatar: string;
+  cv_url: string;
+  bio: string;
+  skills: string;
+  experience: string;
+  location: string;
+}
+
+export const ProfileModel = {
+  async findByUserId(userId: string): Promise<IProfile | undefined> {
+    return db.get<IProfile>('SELECT * FROM profiles WHERE user_id = ?', [userId]);
+  },
+
+  async create(data: { user_id: string; full_name?: string }): Promise<IProfile> {
+    const id = uuidv4();
+    await db.run('INSERT INTO profiles (id, user_id, full_name) VALUES (?, ?, ?)', [
+      id,
+      data.user_id,
+      data.full_name || '',
+    ]);
+    return (await this.findByUserId(data.user_id))!;
+  },
+
+  async update(userId: string, data: Partial<IProfile>): Promise<IProfile | undefined> {
+    const fields: string[] = [];
+    const values: any[] = [];
+
+    if (data.full_name !== undefined) { fields.push('full_name = ?'); values.push(data.full_name); }
+    if (data.phone !== undefined) { fields.push('phone = ?'); values.push(data.phone); }
+    if (data.avatar !== undefined) { fields.push('avatar = ?'); values.push(data.avatar); }
+    if (data.cv_url !== undefined) { fields.push('cv_url = ?'); values.push(data.cv_url); }
+    if (data.bio !== undefined) { fields.push('bio = ?'); values.push(data.bio); }
+    if (data.skills !== undefined) {
+      fields.push('skills = ?');
+      values.push(typeof data.skills === 'string' ? data.skills : JSON.stringify(data.skills));
+    }
+    if (data.experience !== undefined) {
+      fields.push('experience = ?');
+      values.push(typeof data.experience === 'string' ? data.experience : JSON.stringify(data.experience));
+    }
+    if (data.location !== undefined) { fields.push('location = ?'); values.push(data.location); }
+
+    if (fields.length === 0) return this.findByUserId(userId);
+
+    values.push(userId);
+    await db.run(`UPDATE profiles SET ${fields.join(', ')} WHERE user_id = ?`, values);
+    return this.findByUserId(userId);
+  },
+
+  async updateAvatar(userId: string, avatarUrl: string): Promise<void> {
+    await db.run('UPDATE profiles SET avatar = ? WHERE user_id = ?', [avatarUrl, userId]);
+  },
+
+  async updateCV(userId: string, cvUrl: string): Promise<void> {
+    await db.run('UPDATE profiles SET cv_url = ? WHERE user_id = ?', [cvUrl, userId]);
+  },
 };

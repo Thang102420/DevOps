@@ -12,11 +12,14 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .DS_Store
+Thumbs.db
 *.local
 .env
 server/.env
 *.sqlite
 *.sqlite3
+*.sqlite-wal
+*.sqlite-shm
 *.db
 README.md
-MONGODB_MIGRATION.md
+start.bat

@@ -11,6 +11,14 @@ export interface User {
   role: UserRole;
   status: UserStatus;
   created_at: string;
+  full_name?: string;
+  phone?: string;
+  avatar?: string;
+  company_id?: string;
+  company_name?: string;
+  company_is_premium?: number;
+  company_premium_plan?: string;
+  company_premium_until?: string | null;
 }
 
 export interface Profile {
@@ -36,6 +44,9 @@ export interface Company {
   location: string;
   size: string;
   industry: string;
+  is_premium?: number;
+  premium_plan?: string;
+  premium_until?: string | null;
   created_at: string;
   job_count?: number;
 }
@@ -67,6 +78,13 @@ export interface Job {
   company?: Company;
   company_name?: string;
   company_logo?: string;
+  company_location?: string;
+  company_description?: string;
+  company_size?: string;
+  company_website?: string;
+  company_industry?: string;
+  company_is_premium?: number;
+  company_premium_plan?: string;
   category?: Category;
   category_name?: string;
   application_count?: number;
@@ -87,7 +105,17 @@ export interface Application {
   candidate_phone?: string;
   candidate_avatar?: string;
   candidate_skills?: string | string[];
+  candidate_bio?: string;
+  candidate_experience?: string | { company: string; position: string; from: string; to: string; description: string }[];
+  candidate_location?: string;
   job_title?: string;
+  job_location?: string;
+  job_type?: JobType;
+  salary_min?: number;
+  salary_max?: number;
+  company_id?: string;
+  company_name?: string;
+  company_logo?: string;
 }
 
 export interface PaginatedResponse<T> {
@@ -113,9 +141,9 @@ export interface AdminAnalytics {
   monthlyJobs: { month: string; count: number }[];
   monthlyApplications: { month: string; count: number }[];
   monthlyUsers: { month: string; count: number }[];
-  jobsByCategory: { category: string; count: number }[];
+  jobsByCategory: { category?: string; name?: string; count: number }[];
   applicationsByStatus: { status: string; count: number }[];
-  topCompanies: { company: string; jobs: number; applications: number }[];
+  topCompanies?: { company: string; jobs: number; applications: number }[];
 }
 
 export interface AuthResponse {
@@ -129,6 +157,7 @@ export interface JobFilters {
   keyword?: string;
   location?: string;
   category_id?: string;
+  company_id?: string;
   job_type?: JobType;
   level?: JobLevel;
   salary_min?: number;
@@ -144,4 +173,141 @@ export interface RegisterData {
   role: UserRole;
   full_name?: string;
   company_name?: string;
+}
+
+export interface AIConfigStatus {
+  configured: boolean;
+  provider: 'gemini' | 'openai';
+  model: string;
+}
+
+export interface AIJobRecommendationItem {
+  jobId: string;
+  matchScore: number;
+  explanation: string;
+  missingSkills: string[];
+  job: {
+    id: string;
+    title: string;
+    company_id: string;
+    company_name: string;
+    company_logo?: string;
+    category_name?: string;
+    location: string;
+    job_type: JobType;
+    level: JobLevel;
+    salary_min: number;
+    salary_max: number;
+    deadline?: string;
+  };
+}
+
+export interface AIJobRecommendationResponse {
+  id: string;
+  created_at: string;
+  preferences: {
+    desiredRole?: string;
+    industry?: string;
+    salaryMin?: number;
+    location?: string;
+  };
+  recommendations: AIJobRecommendationItem[];
+  profileSuggestions: string[];
+}
+
+export interface AICVAnalysisDetail {
+  summary: string;
+  completenessScore: number;
+  extractedSkills: string[];
+  extractedExperience: string[];
+  strengths: string[];
+  weaknesses: string[];
+  improvementSuggestions: string[];
+  jobComparison?: {
+    matchScore: number;
+    matchedRequirements: string[];
+    missingRequirements: string[];
+    tailoringTips: string[];
+  } | null;
+}
+
+export interface AICVAnalysisRecord {
+  id: string;
+  job_id?: string | null;
+  job_title?: string | null;
+  company_name?: string | null;
+  source_file_name: string;
+  analysis: AICVAnalysisDetail;
+  created_at: string;
+}
+
+export interface AIConversation {
+  id: string;
+  user_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AIChatJobRef {
+  id: string;
+  title: string;
+  company_id?: string;
+  company_name?: string;
+  company_logo?: string;
+  location?: string;
+  salary_min?: number;
+  salary_max?: number;
+  job_type?: JobType;
+}
+
+export interface AIChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  recommendedJobs?: AIChatJobRef[];
+  created_at: string;
+}
+
+export interface AIInterviewQuestion {
+  index: number;
+  question: string;
+  focus: string;
+  tip: string;
+}
+
+export interface AIInterviewEvaluation {
+  questionIndex: number;
+  question: string;
+  answer: string;
+  score: number;
+  relevance: string;
+  missingContent: string[];
+  presentation: string;
+  phrasing: string;
+  knowledgeGaps: string[];
+  improvedAnswer: string;
+  evaluatedAt?: string;
+}
+
+export interface AIInterviewSession {
+  id: string;
+  job_id?: string | null;
+  role_title: string;
+  industry: string;
+  level: string;
+  questions: AIInterviewQuestion[];
+  answers: AIInterviewEvaluation[];
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface AICandidateEvaluation {
+  matchScore: number;
+  fitTier: string;
+  cvSummary: string;
+  strengths: string[];
+  gaps: string[];
+  interviewFocus: string[];
+  disclaimer: string;
 }

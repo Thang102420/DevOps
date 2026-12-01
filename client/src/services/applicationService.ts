@@ -30,6 +30,11 @@ const applicationService = {
     return response.data;
   },
 
+  getCompanyApplications: async (params?: { page?: number; limit?: number; status?: string }): Promise<PaginatedResponse<Application>> => {
+    const response = await api.get<PaginatedResponse<Application>>('/applications/company-all', { params });
+    return response.data;
+  },
+
   updateApplicationStatus: async (id: string, status: string): Promise<Application> => {
     const response = await api.patch<Application>(`/applications/${id}/status`, { status });
     return response.data;

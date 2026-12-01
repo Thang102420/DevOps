@@ -1,13 +1,22 @@
 import express from 'express';
 import cors from 'cors';
 import path from 'path';
+import fs from 'fs';
 import dotenv from 'dotenv';
-import mongoose from 'mongoose';
 
-dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
+const serverRootDir = path.resolve(__dirname, '..');
+const envPath = path.join(serverRootDir, '.env');
+const envExamplePath = path.join(serverRootDir, '.env.example');
+
+if (process.env.NODE_ENV !== 'production' && !fs.existsSync(envPath) && fs.existsSync(envExamplePath)) {
+  fs.copyFileSync(envExamplePath, envPath);
+  console.log('ℹ️ Đã tự động tạo server/.env từ server/.env.example. Hãy điền thông tin SQL Server và AI_API_KEY.');
+}
+
+dotenv.config({ path: envPath });
 
 // Database initialization
-import { initializeDatabase } from './config/database';
+import { closeDatabase, db, initializeDatabase } from './config/database';
 
 import authRoutes from './routes/authRoutes';
 import profileRoutes from './routes/profileRoutes';
@@ -16,6 +25,7 @@ import categoryRoutes from './routes/categoryRoutes';
 import jobRoutes from './routes/jobRoutes';
 import applicationRoutes from './routes/applicationRoutes';
 import adminRoutes from './routes/adminRoutes';
+import aiRoutes from './routes/aiRoutes';
 import { errorHandler } from './middlewares/errorHandler';
 
 const app = express();
@@ -37,8 +47,12 @@ const allowedOrigins = [...new Set([...defaultOrigins, ...envOrigins])];
 
 app.use(cors({
   origin: (origin, callback) => {
-    // Cho phép same-origin/server-to-server hoặc khi không cấu hình giới hạn CORS_ORIGIN ở production (qua Nginx reverse proxy)
-    if (!origin || envOrigins.includes('*') || allowedOrigins.includes(origin) || (process.env.NODE_ENV === 'production' && envOrigins.length === 0)) {
+    if (
+      !origin ||
+      envOrigins.includes('*') ||
+      allowedOrigins.includes(origin) ||
+      (process.env.NODE_ENV === 'production' && envOrigins.length === 0)
+    ) {
       callback(null, true);
       return;
     }
@@ -55,12 +69,12 @@ const uploadDir = path.resolve(__dirname, '..', process.env.UPLOAD_DIR || 'uploa
 app.use('/uploads', express.static(uploadDir));
 
 // Health check
-app.get('/api/health', (_req, res) => {
-  const isConnected = mongoose.connection.readyState === 1;
-  res.status(isConnected ? 200 : 503).json({
-    status: isConnected ? 'ok' : 'degraded',
-    database: 'MongoDB',
-    connected: isConnected,
+app.get('/api/health', async (_req, res) => {
+  const connected = await db.ping();
+  res.status(connected ? 200 : 503).json({
+    status: connected ? 'ok' : 'degraded',
+    database: 'Microsoft SQL Server',
+    connected,
     timestamp: new Date().toISOString()
   });
 });
@@ -73,18 +87,33 @@ app.use('/api/categories', categoryRoutes);
 app.use('/api/jobs', jobRoutes);
 app.use('/api/applications', applicationRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/ai', aiRoutes);
 
 // Error Handler
 app.use(errorHandler);
 
+let httpServer: ReturnType<typeof app.listen> | null = null;
+
 // Start server after DB initialization
 initializeDatabase().then(() => {
-  app.listen(PORT, () => {
+  httpServer = app.listen(PORT, () => {
     console.log(`🚀 Job Portal Server running on http://localhost:${PORT}`);
   });
 }).catch(err => {
-  console.error('Failed to initialize database:', err);
+  console.error('Failed to initialize SQL Server database:', err);
   process.exit(1);
 });
+
+async function shutdown(signal: string) {
+  console.log(`Received ${signal}, shutting down gracefully...`);
+  if (httpServer) {
+    await new Promise<void>((resolve) => httpServer!.close(() => resolve()));
+  }
+  await closeDatabase();
+  process.exit(0);
+}
+
+process.on('SIGTERM', () => { void shutdown('SIGTERM'); });
+process.on('SIGINT', () => { void shutdown('SIGINT'); });
 
 export default app;

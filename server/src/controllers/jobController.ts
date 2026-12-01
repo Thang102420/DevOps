@@ -11,7 +11,8 @@ export const jobController = {
       const limit = parseInt(req.query.limit as string) || 10;
       const keyword = req.query.keyword as string;
       const location = req.query.location as string;
-      const category = req.query.category as string;
+      const category = (req.query.category || req.query.category_id) as string;
+      const company_id = req.query.company_id as string;
       const job_type = req.query.job_type as string;
       const level = req.query.level as string;
       const salary_min = req.query.salary_min ? parseInt(req.query.salary_min as string) : undefined;
@@ -19,8 +20,8 @@ export const jobController = {
       const sort = req.query.sort as string;
 
       const { jobs, total } = await JobModel.findAll({
-        keyword, location, category, job_type, level,
-        salary_min, salary_max, sort, page, limit
+        keyword, location, category, company_id, job_type, level,
+        salary_min, salary_max, sort, page, limit,
       });
 
       res.json({
@@ -29,8 +30,8 @@ export const jobController = {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit)
-        }
+          totalPages: Math.ceil(total / limit),
+        },
       });
     } catch (error: any) {
       console.error('Get jobs error:', error);
@@ -69,21 +70,19 @@ export const jobController = {
     try {
       const userId = req.user!.id;
       const userRole = req.user!.role;
-      const { title, description, requirements, salary_min, salary_max, location,
-              job_type, level, category_id, deadline, company_id } = req.body;
+      const {
+        title, description, requirements, salary_min, salary_max, location,
+        job_type, level, category_id, deadline,
+      } = req.body;
 
-      let company = await CompanyModel.findByUserId(userId);
-      if (userRole === 'admin') {
-        if (company_id) {
-          company = await CompanyModel.findById(company_id);
-        } else if (!company) {
-          const { companies } = await CompanyModel.findAll({ page: 1, limit: 1 });
-          company = companies[0];
-        }
+      if (userRole !== 'employer') {
+        res.status(403).json({ message: 'Chỉ tài khoản Nhà tuyển dụng mới có quyền đăng tin tuyển dụng.' });
+        return;
       }
 
+      const company = await CompanyModel.findByUserId(userId);
       if (!company) {
-        res.status(404).json({ message: 'Không tìm thấy công ty. Vui lòng chọn hoặc cập nhật thông tin công ty.' });
+        res.status(404).json({ message: 'Không tìm thấy hồ sơ công ty. Vui lòng cập nhật thông tin công ty trước khi đăng tin.' });
         return;
       }
 
@@ -92,7 +91,6 @@ export const jobController = {
         return;
       }
 
-      // Validate category if provided
       if (category_id) {
         const cat = await CategoryModel.findById(category_id);
         if (!cat) {
@@ -101,7 +99,8 @@ export const jobController = {
         }
       }
 
-      const initialStatus = userRole === 'admin' ? 'approved' : 'pending';
+      const isAutoApproved = Boolean(company.is_premium);
+      const initialStatus = isAutoApproved ? 'approved' : 'pending';
       const job = await JobModel.create({
         company_id: company.id,
         category_id: category_id || null,
@@ -114,17 +113,18 @@ export const jobController = {
         job_type: job_type || 'full-time',
         level: level || 'junior',
         status: initialStatus,
-        deadline: deadline || null
+        deadline: deadline || null,
       });
 
-      // Update category job count
       if (category_id) {
         await CategoryModel.updateJobCount(category_id);
       }
 
       res.status(201).json({
-        message: userRole === 'admin' ? 'Tạo và xuất bản việc làm thành công.' : 'Tạo việc làm thành công. Đang chờ duyệt.',
-        job
+        message: isAutoApproved
+          ? 'Tạo việc làm thành công (Tự động duyệt ngay cho tài khoản VIP).'
+          : 'Tạo việc làm thành công. Đang chờ duyệt.',
+        job,
       });
     } catch (error: any) {
       console.error('Create job error:', error);
@@ -152,12 +152,14 @@ export const jobController = {
         }
       }
 
-      const { title, description, requirements, salary_min, salary_max, location,
-              job_type, level, category_id, deadline, company_id } = req.body;
+      const {
+        title, description, requirements, salary_min, salary_max, location,
+        job_type, level, category_id, deadline, company_id,
+      } = req.body;
 
       const updatePayload: any = {
         title, description, requirements, salary_min, salary_max,
-        location, job_type, level, category_id, deadline
+        location, job_type, level, category_id, deadline,
       };
       if (userRole === 'admin' && company_id) {
         updatePayload.company_id = company_id;
@@ -194,7 +196,6 @@ export const jobController = {
 
       await JobModel.delete(id);
 
-      // Update category job count
       if (job.category_id) {
         await CategoryModel.updateJobCount(job.category_id);
       }
@@ -234,6 +235,10 @@ export const jobController = {
           res.status(400).json({ message: 'Nhà tuyển dụng chỉ có thể ẩn hoặc hiện việc làm.' });
           return;
         }
+        if (status === 'approved' && !['approved', 'hidden'].includes(job.status)) {
+          res.status(403).json({ message: 'Tin tuyển dụng đang chờ duyệt hoặc đã bị từ chối, chỉ Quản trị viên mới có quyền phê duyệt.' });
+          return;
+        }
       } else if (userRole === 'admin') {
         if (!['approved', 'rejected', 'pending', 'hidden', 'expired'].includes(status)) {
           res.status(400).json({ message: 'Trạng thái không hợp lệ.' });
@@ -246,7 +251,6 @@ export const jobController = {
 
       await JobModel.updateStatus(id, status);
 
-      // Update category job count
       if (job.category_id) {
         await CategoryModel.updateJobCount(job.category_id);
       }
@@ -273,8 +277,8 @@ export const jobController = {
             page,
             limit,
             total,
-            totalPages: Math.ceil(total / limit)
-          }
+            totalPages: Math.ceil(total / limit),
+          },
         });
         return;
       }
@@ -293,12 +297,12 @@ export const jobController = {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit)
-        }
+          totalPages: Math.ceil(total / limit),
+        },
       });
     } catch (error: any) {
       console.error('Get my jobs error:', error);
       res.status(500).json({ message: 'Lỗi máy chủ nội bộ.' });
     }
-  }
+  },
 };

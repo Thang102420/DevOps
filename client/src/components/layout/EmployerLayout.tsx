@@ -9,11 +9,13 @@ import {
   Moon,
   LogOut,
   Building2,
-  ExternalLink
+  ExternalLink,
+  Crown
 } from 'lucide-react';
 import Sidebar, { SidebarItem } from './Sidebar';
 import useAuthStore from '@/store/authStore';
 import useThemeStore from '@/store/themeStore';
+import PremiumBadge from '@/components/common/PremiumBadge';
 
 interface EmployerLayoutProps {
   children?: React.ReactNode;
@@ -30,6 +32,7 @@ const EmployerLayout: React.FC<EmployerLayoutProps> = ({ children }) => {
     { icon: PlusCircle, label: 'Đăng tin tuyển dụng', path: '/employer/post-job' },
     { icon: Briefcase, label: 'Quản lý tin đăng', path: '/employer/jobs' },
     { icon: Users, label: 'Hồ sơ ứng viên', path: '/employer/candidates' },
+    { icon: Crown, label: 'Gói Premium VIP', path: '/employer/premium' },
   ];
 
   const handleLogout = () => {
@@ -57,6 +60,19 @@ const EmployerLayout: React.FC<EmployerLayoutProps> = ({ children }) => {
             <span className="text-sm font-medium text-gray-600 dark:text-gray-300">
               {company?.company_name || 'Quản lý tuyển dụng'}
             </span>
+            {company?.is_premium ? (
+              <Link to="/employer/premium" className="hover:opacity-90 transition-opacity">
+                <PremiumBadge plan={company.premium_plan || 'vip'} size="sm" />
+              </Link>
+            ) : (
+              <Link
+                to="/employer/premium"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 hover:bg-amber-200 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 transition-colors"
+              >
+                <Crown className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <span>Nâng cấp VIP</span>
+              </Link>
+            )}
           </div>
 
           <div className="flex items-center gap-4">

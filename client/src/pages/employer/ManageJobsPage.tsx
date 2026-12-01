@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Briefcase,
   PlusCircle,
@@ -17,6 +17,8 @@ import StatusBadge from '@/components/common/StatusBadge';
 import Spinner from '@/components/common/Spinner';
 import EmptyState from '@/components/common/EmptyState';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import Pagination from '@/components/common/Pagination';
+import useAuthStore from '@/store/authStore';
 import toast from 'react-hot-toast';
 
 const JOB_TYPE_LABELS: Record<string, string> = {
@@ -28,10 +30,34 @@ const JOB_TYPE_LABELS: Record<string, string> = {
 };
 
 const ManageJobsPage: React.FC = () => {
+  const { user } = useAuthStore();
+  const isAdmin = user?.role === 'admin';
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlStatus = searchParams.get('status') || '';
+
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState(urlStatus);
+  const [page, setPage] = useState(1);
+  const pageSize = 8;
+
+  // Sync status filter when URL changes (e.g. clicking dashboard cards or browser back/forward)
+  useEffect(() => {
+    const paramStatus = searchParams.get('status') || '';
+    setStatusFilter(paramStatus);
+    setPage(1);
+  }, [searchParams]);
+
+  const handleStatusFilterChange = (newStatus: string) => {
+    setStatusFilter(newStatus);
+    setPage(1);
+    if (newStatus) {
+      setSearchParams({ status: newStatus });
+    } else {
+      setSearchParams({});
+    }
+  };
 
   // Delete modal state
   const [deleteJobId, setDeleteJobId] = useState<string | null>(null);
@@ -81,6 +107,9 @@ const ManageJobsPage: React.FC = () => {
     return matchSearch && matchStatus;
   });
 
+  const totalPages = Math.ceil(filteredJobs.length / pageSize) || 1;
+  const paginatedJobs = filteredJobs.slice((page - 1) * pageSize, page * pageSize);
+
   const statusCounts = {
     all: jobs.length,
     approved: jobs.filter((j) => j.status === 'approved').length,
@@ -94,20 +123,24 @@ const ManageJobsPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-extrabold text-gray-900 dark:text-white">
-            Quản lý tin tuyển dụng
+            {isAdmin ? 'Quản lý tin tuyển dụng (Toàn sàn)' : 'Quản lý tin tuyển dụng'}
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 mt-1">
-            Theo dõi, chỉnh sửa, ẩn/hiện hoặc xóa các vị trí đang tuyển của doanh nghiệp bạn.
+            {isAdmin
+              ? 'Theo dõi, chỉnh sửa, ẩn/hiện hoặc kiểm duyệt các vị trí tuyển dụng trên toàn hệ thống.'
+              : 'Theo dõi, chỉnh sửa, ẩn/hiện hoặc xóa các vị trí đang tuyển của doanh nghiệp bạn.'}
           </p>
         </div>
 
-        <Link
-          to="/employer/post-job"
-          className="px-5 py-2.5 bg-primary-600 hover:bg-primary-700 text-white font-semibold text-xs rounded-xl shadow-md inline-flex items-center gap-2 self-start sm:self-auto"
-        >
-          <PlusCircle className="w-4 h-4" />
-          <span>Đăng tin mới</span>
-        </Link>
+        {!isAdmin && (
+          <Link
+            to="/employer/post-job"
+            className="px-5 py-2.5 bg-primary-600 hover:bg-primary-700 text-white font-semibold text-xs rounded-xl shadow-md inline-flex items-center gap-2 self-start sm:self-auto"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>Đăng tin mới</span>
+          </Link>
+        )}
       </div>
 
       {/* Quick Status Tabs */}
@@ -121,7 +154,7 @@ const ManageJobsPage: React.FC = () => {
           <button
             key={tab.key || 'all'}
             type="button"
-            onClick={() => setStatusFilter(tab.key)}
+            onClick={() => handleStatusFilterChange(tab.key)}
             className={`p-3.5 rounded-2xl border text-left transition-all ${
               statusFilter === tab.key
                 ? 'bg-primary-50 dark:bg-primary-900/20 border-primary-300 dark:border-primary-700'
@@ -149,7 +182,7 @@ const ManageJobsPage: React.FC = () => {
 
         <select
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => handleStatusFilterChange(e.target.value)}
           className="sm:w-48 px-3 py-2 text-xs bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
         >
           <option value="">Tất cả trạng thái</option>
@@ -193,7 +226,7 @@ const ManageJobsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800 text-xs">
-                {filteredJobs.map((job) => (
+                {paginatedJobs.map((job) => (
                   <tr key={job.id} className="hover:bg-gray-50/60 dark:hover:bg-gray-800/40 transition-colors">
                     <td className="py-4 px-6">
                       <Link
@@ -203,14 +236,33 @@ const ManageJobsPage: React.FC = () => {
                       >
                         {job.title}
                       </Link>
-                      <p className="text-[11px] text-gray-400 mt-0.5">
-                        {job.company_name ? `${job.company_name} • ` : ''}
-                        Ngày tạo: {new Date(job.created_at).toLocaleDateString('vi-VN')}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2 mt-1">
+                        <p className="text-[11px] text-gray-400">
+                          {job.company_name ? `${job.company_name} • ` : ''}
+                          Ngày tạo: {new Date(job.created_at).toLocaleDateString('vi-VN')}
+                        </p>
+                        {job.application_count !== undefined && job.application_count > 0 && (
+                          <Link
+                            to={`/employer/candidates?jobId=${job.id}`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-50 text-primary-700 dark:bg-primary-950/60 dark:text-primary-300 hover:bg-primary-100 transition-colors"
+                            title="Bấm để xem danh sách hồ sơ ứng tuyển"
+                          >
+                            <Users className="w-3 h-3" />
+                            <span>{job.application_count} ứng viên</span>
+                          </Link>
+                        )}
+                      </div>
                     </td>
 
                     <td className="py-4 px-6 text-gray-600 dark:text-gray-300">
-                      <div>{JOB_TYPE_LABELS[job.job_type] || job.job_type} • {job.location || 'Toàn quốc'}</div>
+                      <div>
+                        {JOB_TYPE_LABELS[job.job_type] || job.job_type}
+                        {!job.location
+                          ? ' • Toàn quốc'
+                          : job.location.trim().toLowerCase() !== job.job_type.toLowerCase()
+                          ? ` • ${job.location}`
+                          : ''}
+                      </div>
                       <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium mt-0.5">
                         {formatSalary(job.salary_min, job.salary_max)}
                       </div>
@@ -267,6 +319,15 @@ const ManageJobsPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+
+          {totalPages > 1 && (
+            <div className="p-4 border-t border-gray-100 dark:border-gray-800 flex justify-between items-center text-xs">
+              <span className="text-gray-500">
+                Hiển thị {(page - 1) * pageSize + 1} - {Math.min(page * pageSize, filteredJobs.length)} trong {filteredJobs.length} tin
+              </span>
+              <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} />
+            </div>
+          )}
         </div>
       )}
 

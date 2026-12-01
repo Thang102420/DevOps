@@ -1,18 +1,328 @@
-import mongoose,{Schema} from 'mongoose';import {newId,plain,escapeRegex} from './_helpers';
-export interface IJob{id:string;company_id:string;category_id:string|null;title:string;description:string;requirements:string;salary_min:number;salary_max:number;location:string;job_type:string;level:string;status:string;deadline:string|null;created_at:string;updated_at:string;}
-export interface JobFilters{keyword?:string;location?:string;category?:string;job_type?:string;level?:string;salary_min?:number;salary_max?:number;sort?:string;page:number;limit:number;status?:string;company_id?:string;}
-const schema=new Schema({id:{type:String,default:newId,unique:true,index:true},company_id:{type:String,required:true,index:true},category_id:{type:String,default:null,index:true},title:{type:String,required:true},description:{type:String,required:true},requirements:{type:String,default:''},salary_min:{type:Number,default:0},salary_max:{type:Number,default:0},location:{type:String,default:''},job_type:{type:String,default:'full-time'},level:{type:String,default:'junior'},status:{type:String,default:'pending',index:true},deadline:{type:String,default:null},created_at:{type:String,default:()=>new Date().toISOString()},updated_at:{type:String,default:()=>new Date().toISOString()}},{versionKey:false});
-const Job=mongoose.models.TvJob||mongoose.model('TvJob',schema,'jobs');const Company=()=>mongoose.model('TvCompany');const Category=()=>mongoose.model('TvCategory');const Application=()=>mongoose.model('TvApplication');
-async function enrich(d:any){if(!d)return d;const [c,cat]=await Promise.all([Company().findOne({id:d.company_id}).lean(),d.category_id?Category().findOne({id:d.category_id}).lean():null]);return {...plain(d),company_name:(c as any)?.company_name||'',company_logo:(c as any)?.logo||'',company_location:(c as any)?.location||'',category_name:(cat as any)?.name||'',category_slug:(cat as any)?.slug||''};}
-async function list(f:any, page:number,limit:number){const docs=await Job.find(f).sort({created_at:-1}).skip((page-1)*limit).limit(limit).lean();return Promise.all(docs.map(enrich));}
-export const JobModel={
- async findById(id:string):Promise<any>{return enrich(await Job.findOne({id}).lean());},async findRawById(id:string):Promise<IJob|undefined>{const d=await Job.findOne({id}).lean();return d?plain<IJob>(d):undefined;},
- async create(data:Partial<IJob>):Promise<IJob>{const d=await Job.create({id:newId(),...data,created_at:new Date().toISOString(),updated_at:new Date().toISOString()});return plain<IJob>(d);},
- async update(id:string,data:Partial<IJob>):Promise<IJob|undefined>{await Job.updateOne({id},{$set:{...data,updated_at:new Date().toISOString()}});return this.findRawById(id);},async updateStatus(id:string,status:string):Promise<boolean>{const r=await Job.updateOne({id},{$set:{status,updated_at:new Date().toISOString()}});return r.modifiedCount>0;},async delete(id:string):Promise<boolean>{const r=await Job.deleteOne({id});return r.deletedCount>0;},
- async findAll(filters:JobFilters):Promise<{jobs:any[];total:number}>{const f:any={};if(filters.status)f.status=filters.status;else f.status='approved';if(filters.company_id)f.company_id=filters.company_id;if(filters.keyword){const re={$regex:escapeRegex(filters.keyword),$options:'i'};const matchingCompanies=await Company().find({company_name:re}).select('id').lean();f.$or=[{title:re},{description:re},{company_id:{$in:matchingCompanies.map((x:any)=>x.id)}}];}if(filters.location)f.location={$regex:escapeRegex(filters.location),$options:'i'};if(filters.category){const cat=await Category().findOne({slug:filters.category}).lean();f.category_id=cat?(cat as any).id:filters.category;}if(filters.job_type)f.job_type=filters.job_type;if(filters.level)f.level=filters.level;if(filters.salary_min)f.salary_max={$gte:filters.salary_min};if(filters.salary_max)f.salary_min={...(f.salary_min||{}),$lte:filters.salary_max};let sort:any={created_at:-1};if(filters.sort==='salary_asc')sort={salary_min:1};else if(filters.sort==='salary_desc')sort={salary_max:-1};else if(filters.sort==='oldest')sort={created_at:1};const [docs,total]=await Promise.all([Job.find(f).sort(sort).skip((filters.page-1)*filters.limit).limit(filters.limit).lean(),Job.countDocuments(f)]);return {jobs:await Promise.all(docs.map(enrich)),total};},
- async findFeatured(limit=8):Promise<any[]>{return Promise.all((await Job.find({status:'approved'}).sort({created_at:-1}).limit(limit).lean()).map(enrich));},
- async findByCompanyId(companyId:string,page=1,limit=20):Promise<{jobs:any[];total:number}>{const f={company_id:companyId};const [docs,total]=await Promise.all([Job.find(f).sort({created_at:-1}).skip((page-1)*limit).limit(limit).lean(),Job.countDocuments(f)]);const jobs=await Promise.all(docs.map(async (d:any)=>({...await enrich(d),application_count:await Application().countDocuments({job_id:(d as any).id})})));return {jobs,total};},
- async findAllForAdmin(page=1,limit=20):Promise<{jobs:any[];total:number}>{const [docs,total]=await Promise.all([Job.find().sort({created_at:-1}).skip((page-1)*limit).limit(limit).lean(),Job.countDocuments()]);const jobs=await Promise.all(docs.map(async (d:any)=>({...await enrich(d),application_count:await Application().countDocuments({job_id:(d as any).id})})));return {jobs,total};},
- async findPending(page=1,limit=20):Promise<{jobs:any[];total:number}>{const [docs,total]=await Promise.all([Job.find({status:'pending'}).sort({created_at:-1}).skip((page-1)*limit).limit(limit).lean(),Job.countDocuments({status:'pending'})]);return {jobs:await Promise.all(docs.map(enrich)),total};},
- async count(status?:string):Promise<number>{return Job.countDocuments(status?{status}:{});},async getMonthlyStats(months=6):Promise<any[]>{const since=new Date();since.setMonth(since.getMonth()-months);return Job.aggregate([{$addFields:{d:{$dateFromString:{dateString:'$created_at',onError:new Date(0)}}}},{$match:{d:{$gte:since}}},{$group:{_id:{$dateToString:{format:'%Y-%m',date:'$d'}},count:{$sum:1}}},{$sort:{_id:1}},{$project:{_id:0,month:'$_id',count:1}}]);}
+import { db } from '../config/database';
+import { v4 as uuidv4 } from 'uuid';
+
+export interface IJob {
+  id: string;
+  company_id: string;
+  category_id: string | null;
+  title: string;
+  description: string;
+  requirements: string;
+  salary_min: number;
+  salary_max: number;
+  location: string;
+  job_type: 'full-time' | 'part-time' | 'remote' | 'contract' | 'internship';
+  level: 'intern' | 'junior' | 'middle' | 'senior' | 'lead' | 'manager';
+  status: 'pending' | 'approved' | 'rejected' | 'hidden' | 'expired';
+  deadline: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface JobFilters {
+  keyword?: string;
+  location?: string;
+  category?: string;
+  job_type?: string;
+  level?: string;
+  salary_min?: number;
+  salary_max?: number;
+  sort?: string;
+  page: number;
+  limit: number;
+  status?: string;
+  company_id?: string;
+}
+
+export const JobModel = {
+  async findById(id: string): Promise<any | undefined> {
+    return db.get(
+      `
+      SELECT j.*, c.company_name, c.logo as company_logo, c.location as company_location,
+             c.description as company_description, c.size as company_size,
+             c.website as company_website, c.industry as company_industry,
+             c.is_premium as company_is_premium, c.premium_plan as company_premium_plan,
+             cat.name as category_name, cat.slug as category_slug
+      FROM jobs j
+      LEFT JOIN companies c ON j.company_id = c.id
+      LEFT JOIN categories cat ON j.category_id = cat.id
+      WHERE j.id = ?
+      `,
+      [id]
+    );
+  },
+
+  async findRawById(id: string): Promise<IJob | undefined> {
+    return db.get<IJob>('SELECT * FROM jobs WHERE id = ?', [id]);
+  },
+
+  async create(data: Partial<IJob>): Promise<IJob> {
+    const id = uuidv4();
+    await db.run(
+      `
+      INSERT INTO jobs (id, company_id, category_id, title, description, requirements,
+        salary_min, salary_max, location, job_type, level, status, deadline)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `,
+      [
+        id,
+        data.company_id,
+        data.category_id || null,
+        data.title,
+        data.description,
+        data.requirements || '',
+        data.salary_min || 0,
+        data.salary_max || 0,
+        data.location || '',
+        data.job_type || 'full-time',
+        data.level || 'junior',
+        data.status || 'pending',
+        data.deadline || null,
+      ]
+    );
+    return (await this.findRawById(id))!;
+  },
+
+  async update(id: string, data: Partial<IJob>): Promise<IJob | undefined> {
+    const fields: string[] = [];
+    const values: any[] = [];
+
+    if (data.category_id !== undefined) { fields.push('category_id = ?'); values.push(data.category_id); }
+    if (data.title !== undefined) { fields.push('title = ?'); values.push(data.title); }
+    if (data.description !== undefined) { fields.push('description = ?'); values.push(data.description); }
+    if (data.requirements !== undefined) { fields.push('requirements = ?'); values.push(data.requirements); }
+    if (data.salary_min !== undefined) { fields.push('salary_min = ?'); values.push(data.salary_min); }
+    if (data.salary_max !== undefined) { fields.push('salary_max = ?'); values.push(data.salary_max); }
+    if (data.location !== undefined) { fields.push('location = ?'); values.push(data.location); }
+    if (data.job_type !== undefined) { fields.push('job_type = ?'); values.push(data.job_type); }
+    if (data.level !== undefined) { fields.push('level = ?'); values.push(data.level); }
+    if (data.status !== undefined) { fields.push('status = ?'); values.push(data.status); }
+    if (data.deadline !== undefined) { fields.push('deadline = ?'); values.push(data.deadline); }
+
+    fields.push('updated_at = SYSUTCDATETIME()');
+
+    if (fields.length === 1) return this.findRawById(id);
+
+    values.push(id);
+    await db.run(`UPDATE jobs SET ${fields.join(', ')} WHERE id = ?`, values);
+    return this.findRawById(id);
+  },
+
+  async updateStatus(id: string, status: string): Promise<boolean> {
+    const result = await db.run('UPDATE jobs SET status = ?, updated_at = SYSUTCDATETIME() WHERE id = ?', [status, id]);
+    return result.changes > 0;
+  },
+
+  async delete(id: string): Promise<boolean> {
+    const result = await db.run('DELETE FROM jobs WHERE id = ?', [id]);
+    return result.changes > 0;
+  },
+
+  async findAll(filters: JobFilters): Promise<{ jobs: any[]; total: number }> {
+    const { keyword, location, category, job_type, level, salary_min, salary_max, sort, page, limit, status, company_id } = filters;
+    const offset = (page - 1) * limit;
+
+    let whereClause = 'WHERE 1=1';
+    const queryParams: any[] = [];
+
+    if (status) {
+      whereClause += ' AND j.status = ?';
+      queryParams.push(status);
+    } else {
+      whereClause += " AND j.status = 'approved'";
+    }
+
+    if (company_id) {
+      whereClause += ' AND j.company_id = ?';
+      queryParams.push(company_id);
+    }
+
+    if (keyword) {
+      whereClause += ' AND (j.title LIKE ? OR j.description LIKE ? OR c.company_name LIKE ?)';
+      queryParams.push(`%${keyword}%`, `%${keyword}%`, `%${keyword}%`);
+    }
+
+    if (location) {
+      whereClause += ' AND j.location LIKE ?';
+      queryParams.push(`%${location}%`);
+    }
+
+    if (category) {
+      whereClause += ' AND (j.category_id = ? OR cat.slug = ?)';
+      queryParams.push(category, category);
+    }
+
+    if (job_type) {
+      whereClause += ' AND j.job_type = ?';
+      queryParams.push(job_type);
+    }
+
+    if (level) {
+      whereClause += ' AND j.level = ?';
+      queryParams.push(level);
+    }
+
+    if (salary_min) {
+      whereClause += ' AND j.salary_max >= ?';
+      queryParams.push(salary_min);
+    }
+
+    if (salary_max) {
+      whereClause += ' AND j.salary_min <= ?';
+      queryParams.push(salary_max);
+    }
+
+    const countQuery = `
+      SELECT COUNT(*) as total FROM jobs j
+      LEFT JOIN companies c ON j.company_id = c.id
+      LEFT JOIN categories cat ON j.category_id = cat.id
+      ${whereClause}
+    `;
+    const countRow = await db.get<{ total: number }>(countQuery, queryParams);
+    const total = countRow?.total || 0;
+
+    let orderBy = 'ORDER BY c.is_premium DESC, j.created_at DESC';
+    if (sort === 'salary_asc' || sort === 'salary_low') orderBy = 'ORDER BY c.is_premium DESC, j.salary_min ASC';
+    else if (sort === 'salary_desc' || sort === 'salary_high') orderBy = 'ORDER BY c.is_premium DESC, j.salary_max DESC';
+    else if (sort === 'oldest') orderBy = 'ORDER BY c.is_premium DESC, j.created_at ASC';
+
+    const dataQuery = `
+      SELECT j.*, c.company_name, c.logo as company_logo, c.location as company_location,
+             c.is_premium as company_is_premium, c.premium_plan as company_premium_plan,
+             cat.name as category_name, cat.slug as category_slug
+      FROM jobs j
+      LEFT JOIN companies c ON j.company_id = c.id
+      LEFT JOIN categories cat ON j.category_id = cat.id
+      ${whereClause}
+      ${orderBy}
+      OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+    `;
+    const jobs = await db.all(dataQuery, [...queryParams, offset, limit]);
+
+    return { jobs, total };
+  },
+
+  async findFeatured(limit: number = 8): Promise<any[]> {
+    return db.all(
+      `
+      SELECT j.*, c.company_name, c.logo as company_logo, c.location as company_location,
+             c.is_premium as company_is_premium, c.premium_plan as company_premium_plan,
+             cat.name as category_name, cat.slug as category_slug
+      FROM jobs j
+      LEFT JOIN companies c ON j.company_id = c.id
+      LEFT JOIN categories cat ON j.category_id = cat.id
+      WHERE j.status = 'approved'
+      ORDER BY c.is_premium DESC, j.created_at DESC
+      OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY
+      `,
+      [limit]
+    );
+  },
+
+  async findByCompanyId(companyId: string, page: number = 1, limit: number = 20): Promise<{ jobs: any[]; total: number }> {
+    const offset = (page - 1) * limit;
+
+    const countRow = await db.get<{ total: number }>('SELECT COUNT(*) as total FROM jobs WHERE company_id = ?', [companyId]);
+    const total = countRow?.total || 0;
+
+    const jobs = await db.all(
+      `
+      SELECT j.*, cat.name as category_name, cat.slug as category_slug,
+        (SELECT COUNT(*) FROM applications WHERE job_id = j.id) as application_count
+      FROM jobs j
+      LEFT JOIN categories cat ON j.category_id = cat.id
+      WHERE j.company_id = ?
+      ORDER BY j.created_at DESC
+      OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+      `,
+      [companyId, offset, limit]
+    );
+
+    return { jobs, total };
+  },
+
+  async findAllForAdmin(page: number = 1, limit: number = 20): Promise<{ jobs: any[]; total: number }> {
+    const offset = (page - 1) * limit;
+
+    const countRow = await db.get<{ total: number }>('SELECT COUNT(*) as total FROM jobs');
+    const total = countRow?.total || 0;
+
+    const jobs = await db.all(
+      `
+      SELECT j.*, c.company_name, c.logo as company_logo,
+             c.is_premium as company_is_premium, c.premium_plan as company_premium_plan,
+             cat.name as category_name, cat.slug as category_slug,
+        (SELECT COUNT(*) FROM applications WHERE job_id = j.id) as application_count
+      FROM jobs j
+      LEFT JOIN companies c ON j.company_id = c.id
+      LEFT JOIN categories cat ON j.category_id = cat.id
+      ORDER BY j.created_at DESC
+      OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+      `,
+      [offset, limit]
+    );
+
+    return { jobs, total };
+  },
+
+  async findPending(page: number = 1, limit: number = 20, search?: string): Promise<{ jobs: any[]; total: number }> {
+    const offset = (page - 1) * limit;
+
+    let whereClause = "WHERE j.status = 'pending'";
+    const queryParams: any[] = [];
+
+    if (search) {
+      whereClause += ' AND (j.title LIKE ? OR c.company_name LIKE ? OR j.location LIKE ?)';
+      queryParams.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    }
+
+    const countRow = await db.get<{ total: number }>(
+      `
+      SELECT COUNT(*) as total
+      FROM jobs j
+      LEFT JOIN companies c ON j.company_id = c.id
+      ${whereClause}
+      `,
+      queryParams
+    );
+    const total = countRow?.total || 0;
+
+    const jobs = await db.all(
+      `
+      SELECT j.*, c.company_name, c.logo as company_logo,
+             cat.name as category_name
+      FROM jobs j
+      LEFT JOIN companies c ON j.company_id = c.id
+      LEFT JOIN categories cat ON j.category_id = cat.id
+      ${whereClause}
+      ORDER BY j.created_at DESC
+      OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+      `,
+      [...queryParams, offset, limit]
+    );
+
+    return { jobs, total };
+  },
+
+  async count(status?: string): Promise<number> {
+    if (status) {
+      const row = await db.get<{ count: number }>('SELECT COUNT(*) as count FROM jobs WHERE status = ?', [status]);
+      return row?.count || 0;
+    }
+    const row = await db.get<{ count: number }>('SELECT COUNT(*) as count FROM jobs');
+    return row?.count || 0;
+  },
+
+  async getMonthlyStats(months: number = 6): Promise<any[]> {
+    return db.all(
+      `
+      SELECT CONVERT(VARCHAR(7), created_at, 120) as month, COUNT(*) as count
+      FROM jobs
+      WHERE created_at >= DATEADD(MONTH, -?, SYSUTCDATETIME())
+      GROUP BY CONVERT(VARCHAR(7), created_at, 120)
+      ORDER BY month ASC
+      `,
+      [months]
+    );
+  },
 };

@@ -10,7 +10,9 @@ import {
   TrendingUp,
   ArrowRight,
   Calendar,
-  Building2
+  Building2,
+  Crown,
+  Sparkles
 } from 'lucide-react';
 import { Job, Application } from '@/types';
 import { jobService } from '@/services/jobService';
@@ -19,35 +21,29 @@ import useAuthStore from '@/store/authStore';
 import StatCard from '@/components/common/StatCard';
 import StatusBadge from '@/components/common/StatusBadge';
 import Spinner from '@/components/common/Spinner';
+import PremiumBadge from '@/components/common/PremiumBadge';
+import { jobTypeLabels } from '@/components/jobs/JobCard';
 
 const EmployerDashboard: React.FC = () => {
   const { company, user } = useAuthStore();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
+  const [totalApplications, setTotalApplications] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchDashboardData = async () => {
       try {
         setLoading(true);
-        const jobsRes = await jobService.getMyJobs({ limit: 50 });
+        const [jobsRes, appsRes] = await Promise.all([
+          jobService.getMyJobs({ limit: 50 }),
+          applicationService.getCompanyApplications({ limit: 100 }),
+        ]);
         const myJobs = jobsRes.data || [];
+        const allApps = appsRes.data || [];
         setJobs(myJobs);
-
-        // Fetch applications for all my jobs
-        let allApps: Application[] = [];
-        for (const j of myJobs.slice(0, 5)) {
-          try {
-            const appsRes = await applicationService.getJobApplications(j.id, { limit: 10 });
-            if (appsRes.data) {
-              const withJobTitle = appsRes.data.map((a) => ({ ...a, job_title: j.title }));
-              allApps = [...allApps, ...withJobTitle];
-            }
-          } catch (e) {
-            // ignore
-          }
-        }
         setApplications(allApps);
+        setTotalApplications(appsRes.pagination?.total ?? allApps.length);
       } catch (err) {
         console.error('Failed to load employer dashboard data', err);
       } finally {
@@ -60,7 +56,6 @@ const EmployerDashboard: React.FC = () => {
   const totalJobs = jobs.length;
   const approvedJobs = jobs.filter((j) => j.status === 'approved').length;
   const pendingJobs = jobs.filter((j) => j.status === 'pending').length;
-  const totalApplications = applications.length;
 
   if (loading) {
     return (
@@ -75,9 +70,12 @@ const EmployerDashboard: React.FC = () => {
       {/* Welcome Banner */}
       <div className="bg-gradient-to-r from-primary-600 to-indigo-700 rounded-3xl p-6 sm:p-8 text-white shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
         <div>
-          <span className="text-xs uppercase tracking-wider font-semibold text-primary-200">
-            Kênh Quản Trị Tuyển Dụng
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs uppercase tracking-wider font-semibold text-primary-200">
+              Kênh Quản Trị Tuyển Dụng
+            </span>
+            {company?.is_premium && <PremiumBadge plan={company.premium_plan || 'vip'} size="sm" />}
+          </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold mt-1">
             Chào mừng, {company?.company_name || user?.email}!
           </h1>
@@ -86,13 +84,22 @@ const EmployerDashboard: React.FC = () => {
           </p>
         </div>
 
-        <Link
-          to="/employer/post-job"
-          className="px-6 py-3 bg-white text-primary-700 hover:bg-gray-100 font-bold text-xs rounded-xl shadow-md inline-flex items-center gap-2 transition-all flex-shrink-0"
-        >
-          <PlusCircle className="w-4 h-4" />
-          <span>Tạo tin tuyển dụng mới</span>
-        </Link>
+        <div className="flex items-center gap-3">
+          <Link
+            to="/employer/premium"
+            className="px-4 py-3 bg-amber-400 hover:bg-amber-300 text-gray-950 font-bold text-xs rounded-xl shadow-md inline-flex items-center gap-2 transition-all flex-shrink-0"
+          >
+            <Crown className="w-4 h-4 fill-current" />
+            <span>{company?.is_premium ? 'Quản lý Gói VIP' : 'Nâng cấp VIP'}</span>
+          </Link>
+          <Link
+            to="/employer/post-job"
+            className="px-5 py-3 bg-white text-primary-700 hover:bg-gray-100 font-bold text-xs rounded-xl shadow-md inline-flex items-center gap-2 transition-all flex-shrink-0"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>Tạo tin mới</span>
+          </Link>
+        </div>
       </div>
 
       {/* Metrics Grid */}
@@ -102,24 +109,28 @@ const EmployerDashboard: React.FC = () => {
           value={totalJobs}
           icon={Briefcase}
           color="indigo"
+          to="/employer/jobs"
         />
         <StatCard
           title="Tin đang hoạt động"
           value={approvedJobs}
           icon={CheckCircle}
           color="emerald"
+          to="/employer/jobs?status=approved"
         />
         <StatCard
           title="Tin đang chờ duyệt"
           value={pendingJobs}
           icon={Clock}
           color="amber"
+          to="/employer/jobs?status=pending"
         />
         <StatCard
           title="Hồ sơ ứng viên nộp"
           value={totalApplications}
           icon={Users}
           color="blue"
+          to="/employer/candidates"
         />
       </div>
 
@@ -156,7 +167,7 @@ const EmployerDashboard: React.FC = () => {
                     <div className="flex items-center gap-2 mt-1 text-[11px] text-gray-500">
                       <span>{job.location || 'Toàn quốc'}</span>
                       <span>•</span>
-                      <span className="capitalize">{job.job_type}</span>
+                      <span>{jobTypeLabels[job.job_type] || job.job_type}</span>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">

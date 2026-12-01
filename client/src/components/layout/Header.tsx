@@ -10,24 +10,51 @@ import {
   FileText,
   LogOut,
   ChevronDown,
-  Building2,
+  ShieldCheck,
+  LayoutDashboard,
+  PlusCircle,
+  Users,
+  Crown,
+  BarChart3,
+  FileCheck,
+  Sparkles,
 } from 'lucide-react';
 import useAuthStore from '@/store/authStore';
 import useThemeStore from '@/store/themeStore';
 
+const ROLE_META: Record<string, { label: string; badgeClass: string }> = {
+  admin: {
+    label: 'QTV • Quản trị viên',
+    badgeClass: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
+  },
+  employer: {
+    label: 'NTD • Nhà tuyển dụng',
+    badgeClass: 'bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300',
+  },
+  candidate: {
+    label: 'UV • Ứng viên',
+    badgeClass: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
+  },
+};
+
 const Header: React.FC = () => {
-  const { user, profile, isAuthenticated, logout } = useAuthStore();
+  const { user, profile, company, isAuthenticated, logout } = useAuthStore();
   const { isDark, toggleTheme } = useThemeStore();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [aiDropdownOpen, setAiDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const aiDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setDropdownOpen(false);
+      }
+      if (aiDropdownRef.current && !aiDropdownRef.current.contains(e.target as Node)) {
+        setAiDropdownOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClick);
@@ -36,13 +63,23 @@ const Header: React.FC = () => {
 
   useEffect(() => {
     setMobileOpen(false);
+    setAiDropdownOpen(false);
   }, [location.pathname]);
 
   const navLinks = [
     { to: '/', label: 'Trang chủ' },
     { to: '/jobs', label: 'Việc làm' },
     { to: '/companies', label: 'Công ty' },
+    ...(isAuthenticated && user?.role === 'candidate'
+      ? [
+          { to: '/applied-jobs', label: 'Việc đã nộp' },
+          { to: '/profile', label: 'Hồ sơ & CV' },
+        ]
+      : []),
+    ...(!isAuthenticated ? [{ to: '/employer/register', label: 'Nhà tuyển dụng' }] : []),
   ];
+
+  const roleMeta = user?.role ? ROLE_META[user.role] : null;
 
   const isActive = (path: string) => {
     if (path === '/') return location.pathname === '/';
@@ -85,12 +122,90 @@ const Header: React.FC = () => {
                   {link.label}
                 </Link>
               ))}
+
+              {(!isAuthenticated || user?.role === 'candidate') && (
+                <div className="relative" ref={aiDropdownRef}>
+                  <button
+                    type="button"
+                    onClick={() => setAiDropdownOpen(!aiDropdownOpen)}
+                    className={`px-3.5 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-1.5 transition-all duration-200 ${
+                      isActive('/ai')
+                        ? 'text-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 dark:text-indigo-300'
+                        : 'text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/30'
+                    }`}
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>Trợ lý AI</span>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
+
+                  {aiDropdownOpen && (
+                    <div className="absolute left-0 mt-2 w-60 z-50 bg-white dark:bg-gray-900 rounded-xl shadow-lg border border-gray-100 dark:border-gray-800 py-1.5 animate-fade-in">
+                      <Link
+                        to="/ai/recommendations"
+                        onClick={() => setAiDropdownOpen(false)}
+                        className="block px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 hover:text-indigo-600"
+                      >
+                        <p className="font-semibold">AI Gợi ý việc làm</p>
+                        <p className="text-[11px] text-gray-400">Đề xuất việc làm hợp hồ sơ</p>
+                      </Link>
+                      <Link
+                        to="/ai/cv-analyzer"
+                        onClick={() => setAiDropdownOpen(false)}
+                        className="block px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 hover:text-indigo-600"
+                      >
+                        <p className="font-semibold">AI Phân tích & So khớp CV</p>
+                        <p className="text-[11px] text-gray-400">Chấm điểm & đối chiếu JD</p>
+                      </Link>
+                      <Link
+                        to="/ai/interview"
+                        onClick={() => setAiDropdownOpen(false)}
+                        className="block px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 hover:text-indigo-600"
+                      >
+                        <p className="font-semibold">AI Luyện phỏng vấn</p>
+                        <p className="text-[11px] text-gray-400">Thực hành & góp ý câu trả lời</p>
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              )}
             </nav>
 
             {/* Right Side */}
             <div className="flex items-center gap-2">
+              {/* Quick Role Workspace Buttons */}
+              {isAuthenticated && user?.role === 'employer' && (
+                <div className="hidden lg:flex items-center gap-2 mr-1">
+                  <Link
+                    to="/employer/dashboard"
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-primary-50 text-primary-700 hover:bg-primary-100 dark:bg-primary-900/30 dark:text-primary-300 transition-colors inline-flex items-center gap-1.5"
+                  >
+                    <LayoutDashboard className="w-3.5 h-3.5" />
+                    <span>Kênh Tuyển Dụng</span>
+                  </Link>
+                  <Link
+                    to="/employer/post-job"
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-primary-600 text-white hover:bg-primary-700 transition-colors inline-flex items-center gap-1.5 shadow-sm"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" />
+                    <span>Đăng tin</span>
+                  </Link>
+                </div>
+              )}
+
+              {isAuthenticated && user?.role === 'admin' && (
+                <Link
+                  to="/admin/dashboard"
+                  className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 mr-1 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-700 text-white transition-colors shadow-sm"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Trang Quản Trị</span>
+                </Link>
+              )}
+
               {/* Theme Toggle */}
               <button
+                type="button"
                 onClick={toggleTheme}
                 className="p-2 rounded-xl text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 transition-colors"
                 aria-label="Toggle theme"
@@ -101,6 +216,7 @@ const Header: React.FC = () => {
               {isAuthenticated && user ? (
                 <div className="relative hidden md:block" ref={dropdownRef}>
                   <button
+                    type="button"
                     onClick={() => setDropdownOpen(!dropdownOpen)}
                     className="flex items-center gap-2 p-1.5 pr-3 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
                   >
@@ -115,19 +231,31 @@ const Header: React.FC = () => {
                         <User className="w-4 h-4 text-primary-600 dark:text-primary-400" />
                       </div>
                     )}
-                    <span className="text-sm font-medium text-gray-700 dark:text-gray-300 max-w-[120px] truncate">
-                      {profile?.full_name || user.email}
-                    </span>
+                    <div className="text-left">
+                      <span className="block text-sm font-medium text-gray-700 dark:text-gray-300 max-w-[140px] truncate leading-tight">
+                        {company?.company_name || profile?.full_name || user.email}
+                      </span>
+                      {roleMeta && (
+                        <span className={`inline-block px-1.5 py-0.2 rounded text-[10px] font-bold mt-0.5 ${roleMeta.badgeClass}`}>
+                          {roleMeta.label}
+                        </span>
+                      )}
+                    </div>
                     <ChevronDown className="w-4 h-4 text-gray-400" />
                   </button>
 
                   {dropdownOpen && (
-                    <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-gray-900 rounded-xl shadow-lg border border-gray-100 dark:border-gray-800 py-1.5 animate-fade-in">
+                    <div className="absolute right-0 mt-2 w-60 z-50 bg-white dark:bg-gray-900 rounded-xl shadow-lg border border-gray-100 dark:border-gray-800 py-1.5 animate-fade-in">
                       <div className="px-4 py-2.5 border-b border-gray-100 dark:border-gray-800">
                         <p className="text-sm font-medium text-gray-900 dark:text-white truncate">
-                          {profile?.full_name || user.email}
+                          {company?.company_name || profile?.full_name || user.email}
                         </p>
-                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{user.email}</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{user.email}</p>
+                        {roleMeta && (
+                          <span className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold mt-1.5 ${roleMeta.badgeClass}`}>
+                            {roleMeta.label}
+                          </span>
+                        )}
                       </div>
 
                       {user.role === 'candidate' && (
@@ -138,7 +266,7 @@ const Header: React.FC = () => {
                             className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
                           >
                             <User className="w-4 h-4" />
-                            Hồ sơ
+                            Hồ sơ & CV của tôi
                           </Link>
                           <Link
                             to="/applied-jobs"
@@ -152,25 +280,85 @@ const Header: React.FC = () => {
                       )}
 
                       {user.role === 'employer' && (
-                        <Link
-                          to="/employer/dashboard"
-                          onClick={() => setDropdownOpen(false)}
-                          className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-                        >
-                          <Building2 className="w-4 h-4" />
-                          Quản lý tuyển dụng
-                        </Link>
+                        <>
+                          <Link
+                            to="/employer/dashboard"
+                            onClick={() => setDropdownOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                          >
+                            <LayoutDashboard className="w-4 h-4" />
+                            Tổng quan tuyển dụng
+                          </Link>
+                          <Link
+                            to="/employer/post-job"
+                            onClick={() => setDropdownOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                          >
+                            <PlusCircle className="w-4 h-4" />
+                            Đăng tin mới
+                          </Link>
+                          <Link
+                            to="/employer/jobs"
+                            onClick={() => setDropdownOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                          >
+                            <Briefcase className="w-4 h-4" />
+                            Quản lý tin đăng
+                          </Link>
+                          <Link
+                            to="/employer/candidates"
+                            onClick={() => setDropdownOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                          >
+                            <Users className="w-4 h-4" />
+                            Hồ sơ ứng viên
+                          </Link>
+                          <Link
+                            to="/employer/premium"
+                            onClick={() => setDropdownOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors font-medium"
+                          >
+                            <Crown className="w-4 h-4" />
+                            Gói VIP Premium
+                          </Link>
+                        </>
                       )}
 
                       {user.role === 'admin' && (
-                        <Link
-                          to="/admin/dashboard"
-                          onClick={() => setDropdownOpen(false)}
-                          className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-                        >
-                          <Building2 className="w-4 h-4" />
-                          Trang quản trị
-                        </Link>
+                        <>
+                          <Link
+                            to="/admin/dashboard"
+                            onClick={() => setDropdownOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                          >
+                            <ShieldCheck className="w-4 h-4 text-red-500" />
+                            Trang quản trị hệ thống
+                          </Link>
+                          <Link
+                            to="/admin/users"
+                            onClick={() => setDropdownOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                          >
+                            <Users className="w-4 h-4" />
+                            Quản lý tài khoản
+                          </Link>
+                          <Link
+                            to="/admin/pending-jobs"
+                            onClick={() => setDropdownOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                          >
+                            <FileCheck className="w-4 h-4" />
+                            Duyệt tin tuyển dụng
+                          </Link>
+                          <Link
+                            to="/admin/analytics"
+                            onClick={() => setDropdownOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                          >
+                            <BarChart3 className="w-4 h-4" />
+                            Báo cáo & Phân tích
+                          </Link>
+                        </>
                       )}
 
                       <div className="border-t border-gray-100 dark:border-gray-800 mt-1.5 pt-1.5">
@@ -238,8 +426,15 @@ const Header: React.FC = () => {
                 {isAuthenticated && user ? (
                   <>
                     <div className="px-4 py-2 mb-2">
-                      <p className="text-sm font-medium text-gray-900 dark:text-white">{profile?.full_name || user.email}</p>
-                      <p className="text-xs text-gray-500">{user.email}</p>
+                      <p className="text-sm font-medium text-gray-900 dark:text-white truncate">
+                        {company?.company_name || profile?.full_name || user.email}
+                      </p>
+                      <p className="text-xs text-gray-500 truncate">{user.email}</p>
+                      {roleMeta && (
+                        <span className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold mt-1.5 ${roleMeta.badgeClass}`}>
+                          {roleMeta.label}
+                        </span>
+                      )}
                     </div>
 
                     {user.role === 'candidate' && (
@@ -249,7 +444,7 @@ const Header: React.FC = () => {
                           className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
                         >
                           <User className="w-4 h-4" />
-                          Hồ sơ
+                          Hồ sơ & CV của tôi
                         </Link>
                         <Link
                           to="/applied-jobs"
@@ -258,27 +453,101 @@ const Header: React.FC = () => {
                           <FileText className="w-4 h-4" />
                           Việc đã ứng tuyển
                         </Link>
+                        <Link
+                          to="/ai/recommendations"
+                          className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 font-medium"
+                        >
+                          <Sparkles className="w-4 h-4" />
+                          AI Gợi ý việc làm
+                        </Link>
+                        <Link
+                          to="/ai/cv-analyzer"
+                          className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 font-medium"
+                        >
+                          <Sparkles className="w-4 h-4" />
+                          AI Phân tích CV
+                        </Link>
+                        <Link
+                          to="/ai/interview"
+                          className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 font-medium"
+                        >
+                          <Sparkles className="w-4 h-4" />
+                          AI Luyện phỏng vấn
+                        </Link>
                       </>
                     )}
 
                     {user.role === 'employer' && (
-                      <Link
-                        to="/employer/dashboard"
-                        className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
-                      >
-                        <Building2 className="w-4 h-4" />
-                        Quản lý tuyển dụng
-                      </Link>
+                      <>
+                        <Link
+                          to="/employer/dashboard"
+                          className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
+                        >
+                          <LayoutDashboard className="w-4 h-4" />
+                          Tổng quan tuyển dụng
+                        </Link>
+                        <Link
+                          to="/employer/post-job"
+                          className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
+                        >
+                          <PlusCircle className="w-4 h-4" />
+                          Đăng tin mới
+                        </Link>
+                        <Link
+                          to="/employer/jobs"
+                          className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
+                        >
+                          <Briefcase className="w-4 h-4" />
+                          Quản lý tin đăng
+                        </Link>
+                        <Link
+                          to="/employer/candidates"
+                          className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
+                        >
+                          <Users className="w-4 h-4" />
+                          Hồ sơ ứng viên
+                        </Link>
+                        <Link
+                          to="/employer/premium"
+                          className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/20 font-medium"
+                        >
+                          <Crown className="w-4 h-4" />
+                          Gói VIP Premium
+                        </Link>
+                      </>
                     )}
 
                     {user.role === 'admin' && (
-                      <Link
-                        to="/admin/dashboard"
-                        className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
-                      >
-                        <Building2 className="w-4 h-4" />
-                        Trang quản trị
-                      </Link>
+                      <>
+                        <Link
+                          to="/admin/dashboard"
+                          className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
+                        >
+                          <ShieldCheck className="w-4 h-4 text-red-500" />
+                          Trang quản trị hệ thống
+                        </Link>
+                        <Link
+                          to="/admin/users"
+                          className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
+                        >
+                          <Users className="w-4 h-4" />
+                          Quản lý tài khoản
+                        </Link>
+                        <Link
+                          to="/admin/pending-jobs"
+                          className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
+                        >
+                          <FileCheck className="w-4 h-4" />
+                          Duyệt tin tuyển dụng
+                        </Link>
+                        <Link
+                          to="/admin/analytics"
+                          className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
+                        >
+                          <BarChart3 className="w-4 h-4" />
+                          Báo cáo & Phân tích
+                        </Link>
+                      </>
                     )}
 
                     <button

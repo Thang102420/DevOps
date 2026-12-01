@@ -17,7 +17,12 @@ const adminService = {
     return response.data;
   },
 
-  getPendingJobs: async (params?: { page?: number; limit?: number }): Promise<PaginatedResponse<Job>> => {
+  toggleCompanyPremium: async (userId: string, is_premium: boolean, plan: string = 'vip'): Promise<{ message: string; company: any }> => {
+    const response = await api.patch<{ message: string; company: any }>(`/admin/users/${userId}/toggle-premium`, { is_premium, plan });
+    return response.data;
+  },
+
+  getPendingJobs: async (params?: { page?: number; limit?: number; search?: string }): Promise<PaginatedResponse<Job>> => {
     const response = await api.get<PaginatedResponse<Job>>('/admin/pending-jobs', { params });
     return response.data;
   },

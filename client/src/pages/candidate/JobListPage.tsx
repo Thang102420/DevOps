@@ -38,9 +38,10 @@ const JobListPage: React.FC = () => {
     categoryService.getCategories().then((res: any) => setCategories(res.data || res || []));
   }, []);
 
-  // Fetch jobs whenever filters or page changes
+  // Fetch jobs whenever filters or page changes (debounced for keyword typing)
   useEffect(() => {
-    const fetchJobs = async () => {
+    let active = true;
+    const timer = window.setTimeout(async () => {
       try {
         setLoading(true);
         const res = await jobService.getJobs({
@@ -48,6 +49,7 @@ const JobListPage: React.FC = () => {
           page,
           limit: 10,
         });
+        if (!active) return;
         setJobs(res.data || []);
         if (res.pagination) {
           setTotalPages(res.pagination.totalPages);
@@ -56,11 +58,9 @@ const JobListPage: React.FC = () => {
       } catch (err) {
         console.error('Failed to fetch jobs', err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
-    };
-
-    fetchJobs();
+    }, filters.keyword ? 350 : 0);
 
     // Sync URL search params
     const newParams = new URLSearchParams();
@@ -72,6 +72,11 @@ const JobListPage: React.FC = () => {
     if (filters.sort) newParams.set('sort', filters.sort);
     if (page > 1) newParams.set('page', page.toString());
     setSearchParams(newParams, { replace: true });
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [filters, page]);
 
   const handleFilterChange = (newFilters: JobFiltersType) => {
@@ -82,6 +87,11 @@ const JobListPage: React.FC = () => {
   const handleResetFilters = () => {
     setFilters({ sort: 'newest' });
     setPage(1);
+  };
+
+  const handlePageChange = (nextPage: number) => {
+    setPage(nextPage);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
@@ -128,11 +138,16 @@ const JobListPage: React.FC = () => {
 
             {/* Sort Dropdown */}
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-gray-500 hidden sm:inline">Sắp xếp:</span>
+              <label htmlFor="job-sort" className="text-gray-500 hidden sm:inline">Sắp xếp:</label>
               <div className="relative">
                 <select
+                  id="job-sort"
+                  name="sort"
                   value={filters.sort || 'newest'}
-                  onChange={(e) => setFilters({ ...filters, sort: e.target.value })}
+                  onChange={(e) => {
+                    setFilters({ ...filters, sort: e.target.value });
+                    setPage(1);
+                  }}
                   className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-1.5 text-xs font-medium focus:ring-2 focus:ring-primary-500 outline-none text-gray-800 dark:text-gray-200"
                 >
                   <option value="newest">Mới nhất</option>
@@ -176,7 +191,7 @@ const JobListPage: React.FC = () => {
               <Pagination
                 currentPage={page}
                 totalPages={totalPages}
-                onPageChange={(p) => setPage(p)}
+                onPageChange={handlePageChange}
               />
             </div>
           )}
@@ -185,7 +200,7 @@ const JobListPage: React.FC = () => {
 
       {/* Mobile Filters Drawer Modal */}
       {showMobileFilter && (
-        <div className="fixed inset-0 z-50 flex lg:hidden bg-black/50 backdrop-blur-sm animate-fade-in">
+        <div className="fixed inset-0 z-[60] flex lg:hidden bg-black/50 backdrop-blur-sm animate-fade-in">
           <div className="w-full max-w-sm bg-white dark:bg-gray-900 h-full overflow-y-auto p-6 ml-auto shadow-2xl flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between pb-4 border-b border-gray-100 dark:border-gray-800 mb-4">

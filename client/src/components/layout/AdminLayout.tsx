@@ -6,8 +6,8 @@ import {
   Tags,
   FileCheck,
   BarChart3,
-  PlusCircle,
   Briefcase,
+  Building2,
   UserCheck,
   Sun,
   Moon,
@@ -32,11 +32,11 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
   const sidebarItems: SidebarItem[] = [
     { icon: LayoutDashboard, label: 'Dashboard', path: '/admin/dashboard' },
     { icon: Users, label: 'Quản lý người dùng', path: '/admin/users' },
+    { icon: Building2, label: 'Doanh nghiệp đăng ký', path: '/admin/companies' },
     { icon: Tags, label: 'Ngành nghề & Danh mục', path: '/admin/job-categories' },
     { icon: FileCheck, label: 'Duyệt tin tuyển dụng', path: '/admin/pending-jobs' },
-    { icon: PlusCircle, label: 'Đăng tin tuyển dụng', path: '/employer/post-job' },
-    { icon: Briefcase, label: 'Quản lý tin đăng', path: '/employer/jobs' },
-    { icon: UserCheck, label: 'Quản lý ứng viên', path: '/employer/candidates' },
+    { icon: Briefcase, label: 'Quản lý tin toàn sàn', path: '/employer/jobs' },
+    { icon: UserCheck, label: 'Hồ sơ ứng viên toàn sàn', path: '/employer/candidates' },
     { icon: BarChart3, label: 'Báo cáo & Phân tích', path: '/admin/analytics' },
   ];
 
@@ -79,6 +79,7 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
             </Link>
 
             <button
+              type="button"
               onClick={toggleTheme}
               className="p-2 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
               title="Đổi giao diện"
@@ -91,12 +92,13 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
                 AD
               </div>
               <div className="hidden sm:block text-left">
-                <p className="text-sm font-medium leading-none text-gray-900 dark:white">
+                <p className="text-sm font-medium leading-none text-gray-900 dark:text-white">
                   Quản trị viên
                 </p>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{user?.email || 'admin@jobportal.com'}</p>
               </div>
               <button
+                type="button"
                 onClick={handleLogout}
                 className="p-1.5 text-gray-400 hover:text-red-500 dark:hover:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors ml-2"
                 title="Đăng xuất"

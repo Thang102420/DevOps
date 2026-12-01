@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Users, Search, Lock, Unlock, ShieldCheck, Calendar } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Users, Search, Lock, Unlock, ShieldCheck, Calendar, Crown } from 'lucide-react';
 import { User } from '@/types';
 import { adminService } from '@/services/adminService';
 import Pagination from '@/components/common/Pagination';
 import Spinner from '@/components/common/Spinner';
 import EmptyState from '@/components/common/EmptyState';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import PremiumBadge from '@/components/common/PremiumBadge';
 import toast from 'react-hot-toast';
 
 const roleLabels: Record<string, string> = {
@@ -15,13 +17,32 @@ const roleLabels: Record<string, string> = {
 };
 
 const AdminUsersPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialRole = searchParams.get('role') || '';
+
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState('');
+  const [roleFilter, setRoleFilter] = useState(initialRole);
   const [statusFilter, setStatusFilter] = useState('');
+
+  useEffect(() => {
+    const paramRole = searchParams.get('role') || '';
+    setRoleFilter(paramRole);
+    setPage(1);
+  }, [searchParams]);
+
+  const handleRoleFilterChange = (nextRole: string) => {
+    setRoleFilter(nextRole);
+    setPage(1);
+    if (nextRole) {
+      setSearchParams({ role: nextRole });
+    } else {
+      setSearchParams({});
+    }
+  };
 
   // Confirm dialog state
   const [targetUser, setTargetUser] = useState<User | null>(null);
@@ -64,6 +85,17 @@ const AdminUsersPage: React.FC = () => {
     }
   };
 
+  const handleTogglePremium = async (u: any) => {
+    const newPremium = !Boolean(u.company_is_premium);
+    try {
+      await adminService.toggleCompanyPremium(u.id, newPremium, 'vip');
+      toast.success(newPremium ? 'Đã kích hoạt quyền VIP cho công ty!' : 'Đã hủy trạng thái VIP của công ty.');
+      fetchUsers();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Không thể thay đổi quyền VIP.');
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -94,10 +126,7 @@ const AdminUsersPage: React.FC = () => {
 
         <select
           value={roleFilter}
-          onChange={(e) => {
-            setRoleFilter(e.target.value);
-            setPage(1);
-          }}
+          onChange={(e) => handleRoleFilterChange(e.target.value)}
           className="sm:w-44 px-3 py-2 text-xs bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
         >
           <option value="">Tất cả vai trò</option>
@@ -148,9 +177,14 @@ const AdminUsersPage: React.FC = () => {
                 {users.map((u: any) => (
                   <tr key={u.id} className="hover:bg-gray-50/60 dark:hover:bg-gray-800/40 transition-colors">
                     <td className="py-4 px-6">
-                      <p className="font-bold text-gray-900 dark:text-white">
-                        {u.full_name || u.profile_name || u.company_name || u.email}
-                      </p>
+                      <div className="flex items-center gap-2">
+                        <p className="font-bold text-gray-900 dark:text-white">
+                          {u.full_name || u.profile_name || u.company_name || u.email}
+                        </p>
+                        {u.role === 'employer' && Boolean(u.company_is_premium) && (
+                          <PremiumBadge plan={u.company_premium_plan || 'vip'} size="sm" />
+                        )}
+                      </div>
                       <p className="text-[11px] text-gray-500 mt-0.5">{u.email}</p>
                     </td>
 
@@ -188,28 +222,44 @@ const AdminUsersPage: React.FC = () => {
                     </td>
 
                     <td className="py-4 px-6 text-right whitespace-nowrap">
-                      {u.role !== 'admin' && (
-                        <button
-                          onClick={() => setTargetUser(u)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                            u.status === 'active'
-                              ? 'bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/60'
-                              : 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/60'
-                          }`}
-                        >
-                          {u.status === 'active' ? (
-                            <>
-                              <Lock className="w-3.5 h-3.5" />
-                              <span>Khóa</span>
-                            </>
-                          ) : (
-                            <>
-                              <Unlock className="w-3.5 h-3.5" />
-                              <span>Mở khóa</span>
-                            </>
-                          )}
-                        </button>
-                      )}
+                      <div className="flex items-center justify-end gap-2">
+                        {u.role === 'employer' && (
+                          <button
+                            onClick={() => handleTogglePremium(u)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                              u.company_is_premium
+                                ? 'bg-amber-100 text-amber-900 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-300'
+                                : 'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300'
+                            }`}
+                            title={u.company_is_premium ? 'Hủy trạng thái VIP' : 'Kích hoạt VIP Enterprise'}
+                          >
+                            <Crown className={`w-3.5 h-3.5 ${u.company_is_premium ? 'fill-current text-amber-600 dark:text-amber-400' : 'text-gray-400'}`} />
+                            <span>{u.company_is_premium ? 'VIP ON' : 'Cấp VIP'}</span>
+                          </button>
+                        )}
+                        {u.role !== 'admin' && (
+                          <button
+                            onClick={() => setTargetUser(u)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                              u.status === 'active'
+                                ? 'bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/60'
+                                : 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/60'
+                            }`}
+                          >
+                            {u.status === 'active' ? (
+                              <>
+                                <Lock className="w-3.5 h-3.5" />
+                                <span>Khóa</span>
+                              </>
+                            ) : (
+                              <>
+                                <Unlock className="w-3.5 h-3.5" />
+                                <span>Mở khóa</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

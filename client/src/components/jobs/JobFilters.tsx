@@ -68,12 +68,14 @@ const JobFilters: React.FC<JobFiltersProps> = ({
 
       {/* Keyword search */}
       <div>
-        <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
+        <label htmlFor="filter-keyword" className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
           Từ khóa công việc
         </label>
         <div className="relative">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
+            id="filter-keyword"
+            name="keyword"
             type="text"
             placeholder="Chức danh, kỹ năng..."
             value={filters.keyword || ''}
@@ -85,10 +87,12 @@ const JobFilters: React.FC<JobFiltersProps> = ({
 
       {/* Category */}
       <div>
-        <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
+        <label htmlFor="filter-category" className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
           Ngành nghề
         </label>
         <select
+          id="filter-category"
+          name="category_id"
           value={filters.category_id || ''}
           onChange={(e) => handleChange('category_id', e.target.value)}
           className="w-full px-3 py-2 text-sm bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none transition-all text-gray-900 dark:text-white"
@@ -104,10 +108,12 @@ const JobFilters: React.FC<JobFiltersProps> = ({
 
       {/* Location */}
       <div>
-        <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
+        <label htmlFor="filter-location" className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
           Địa điểm làm việc
         </label>
         <select
+          id="filter-location"
+          name="location"
           value={filters.location || ''}
           onChange={(e) => handleChange('location', e.target.value)}
           className="w-full px-3 py-2 text-sm bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none transition-all text-gray-900 dark:text-white"

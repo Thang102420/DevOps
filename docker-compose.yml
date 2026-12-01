@@ -1,28 +1,68 @@
 services:
-  # 1. Backend REST API Server (Node.js + Express + TypeScript + MongoDB Atlas)
+  # 1. Microsoft SQL Server 2022 (Linux container - không mở cổng public ra Internet)
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: jobportal-sqlserver
+    restart: always
+    ports:
+      - "127.0.0.1:1433:1433"
+    env_file:
+      - ./server/.env
+    environment:
+      - ACCEPT_EULA=Y
+      - MSSQL_PID=Express
+      - MSSQL_MEMORY_LIMIT_MB=1024
+    command:
+      - /bin/bash
+      - -c
+      - |
+        export MSSQL_SA_PASSWORD="$${MSSQL_SA_PASSWORD:-$$DB_PASSWORD}"
+        exec /opt/mssql/bin/sqlservr
+    volumes:
+      - mssql_data:/var/opt/mssql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |
+          PASS="$${MSSQL_SA_PASSWORD:-$$DB_PASSWORD}"
+          if [ -x /opt/mssql-tools18/bin/sqlcmd ]; then
+            /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$$PASS" -C -Q "SELECT 1" -b -o /dev/null
+          else
+            /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P "$$PASS" -Q "SELECT 1" -b -o /dev/null
+          fi
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+
+  # 2. Backend REST API Server (Node.js + Express + TypeScript + mssql Tedious + AI)
   backend:
     build:
       context: ./server
       dockerfile: Dockerfile
-    container_name: timviec-backend-api
+    container_name: jobportal-backend-api
     restart: always
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     env_file:
       - ./server/.env
     environment:
       - PORT=5000
       - NODE_ENV=production
       - UPLOAD_DIR=uploads
+      - AUTO_SEED_2GB=false
     volumes:
-      - timviec_uploads:/app/uploads
+      - jobportal_uploads:/app/uploads
+    depends_on:
+      sqlserver:
+        condition: service_healthy
 
-  # 2. Frontend Web App (Nginx + React SPA)
+  # 3. Frontend Web App (Nginx + React SPA)
   frontend:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: timviec-frontend-app
+    container_name: jobportal-frontend-app
     restart: always
     ports:
       - "80:3000"
@@ -33,5 +73,7 @@ services:
       - backend
 
 volumes:
-  timviec_uploads:
+  mssql_data:
+    driver: local
+  jobportal_uploads:
     driver: local

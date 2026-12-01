@@ -1,0 +1,80 @@
+%PDF-1.4
+1 0 obj
+<< /Title (LE HOANG NAM - CV) /Creator (JobPortal) /Author (LE HOANG NAM) >>
+endobj
+2 0 obj
+<< /Type /Catalog /Pages 3 0 R >>
+endobj
+3 0 obj
+<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>
+endobj
+5 0 obj
+<< /Length 1321 >>
+stream
+
+BT
+/F1 18 Tf
+50 740 Td
+(LE HOANG NAM - CURRICULUM VITAE) Tj
+0 -24 Td
+/F1 12 Tf
+(Lead DevOps / Cloud Solutions Architect) Tj
+0 -20 Td
+/F1 10 Tf
+(Email: nam.le.devops@gmail.com | Phone: 0903456783 | Location: Hà Nội & Toàn quốc) Tj
+0 -25 Td
+/F1 12 Tf
+(1. PROFESSIONAL SUMMARY) Tj
+0 -16 Td
+/F1 10 Tf
+(Chuyên gia điện toán đám mây và tự động hóa hạ tầng AWS/GCP. Kinh nghiệm triển khai kiến trúc Zero-Downtime và tuân thủ bảo mật.) Tj
+0 -25 Td
+/F1 12 Tf
+(2. CORE TECHNICAL SKILLS) Tj
+0 -16 Td
+/F1 10 Tf
+(AWS - Kubernetes - Terraform - Ansible - GitLab CI - Prometheus - Grafana - Linux) Tj
+0 -25 Td
+/F1 12 Tf
+(3. WORK EXPERIENCE) Tj
+
+0 -16 Td
+/F1 11 Tf
+(* Lead DevOps Engineer at Global Cloud Systems (2021 - Hiện tại)) Tj
+0 -14 Td
+/F1 9 Tf
+(Quản lý cluster Kubernetes đa vùng (Multi-Region) trên AWS. Rút ngắn chu kỳ release sản phẩm từ 1 tuần xuống 15 phút.) Tj
+
+0 -16 Td
+/F1 11 Tf
+(* System Administrator at CMC Telecom (2018 - 2021)) Tj
+0 -14 Td
+/F1 9 Tf
+(Vận hành hạ tầng mạng viễn thông và bảo mật hệ thống trung tâm dữ liệu Tier III.) Tj
+
+0 -25 Td
+/F1 12 Tf
+(4. EDUCATION & CERTIFICATIONS) Tj
+0 -16 Td
+/F1 10 Tf
+(Thạc sĩ Mạng máy tính & An toàn thông tin - Học viện Công nghệ Bưu chính Viễn thông) Tj
+ET
+
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000100 00000 n 
+0000000147 00000 n 
+0000000204 00000 n 
+0000000346 00000 n 
+trailer
+<< /Size 6 /Root 2 0 R >>
+startxref
+1771
+%%EOF

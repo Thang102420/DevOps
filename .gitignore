@@ -1,29 +1,29 @@
 # Dependencies
 node_modules/
+client/node_modules/
+server/node_modules/
 
-# Build outputs
+# Production & Build outputs
 dist/
 dist-ssr/
 build/
+client/dist/
 server/dist/
+client/node_modules/.vite/
+
+# Database files (local SQLite files)
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.db
 
 # Environment variables
 .env
-.env.*
+**/.env
+*.env.local
+!*.env.example
 !.env.example
-server/.env
-
-# Database files
-*.sqlite
-*.sqlite3
-*.db
-
-# Generated uploads
-server/uploads/*
-!server/uploads/.gitkeep
-
-# Generated data
-server/data/snapshot.json
 
 # Logs
 logs/
@@ -35,11 +35,12 @@ pnpm-debug.log*
 lerna-debug.log*
 coverage/
 
-# Editor directories and files
+# Editor & OS files
 .vscode/*
 !.vscode/extensions.json
 .idea
 .DS_Store
+Thumbs.db
 *.suo
 *.ntvs*
 *.njsproj

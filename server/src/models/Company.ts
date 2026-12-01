@@ -1,14 +1,133 @@
-import mongoose, { Schema } from 'mongoose';
-import { newId, plain, escapeRegex } from './_helpers';
-export interface ICompany{id:string;user_id:string;company_name:string;logo:string;website:string;description:string;location:string;size:string;industry:string;created_at:string;}
-const schema=new Schema({id:{type:String,default:newId,unique:true,index:true},user_id:{type:String,required:true,unique:true,index:true},company_name:{type:String,required:true},logo:{type:String,default:''},website:{type:String,default:''},description:{type:String,default:''},location:{type:String,default:''},size:{type:String,default:''},industry:{type:String,default:''},created_at:{type:String,default:()=>new Date().toISOString()}},{versionKey:false});
-const Company=mongoose.models.TvCompany||mongoose.model('TvCompany',schema,'companies');
-export const CompanyModel={
- async findById(id:string):Promise<ICompany|undefined>{const d=await Company.findOne({id}).lean();return d?plain<ICompany>(d):undefined;},
- async findByUserId(userId:string):Promise<ICompany|undefined>{const d=await Company.findOne({user_id:userId}).lean();return d?plain<ICompany>(d):undefined;},
- async create(data:{user_id:string;company_name:string;industry?:string;location?:string}):Promise<ICompany>{const d=await Company.create({id:newId(),...data});return plain<ICompany>(d);},
- async update(userId:string,data:Partial<ICompany>):Promise<ICompany|undefined>{const update:any={};for(const k of ['company_name','logo','website','description','location','size','industry'])if((data as any)[k]!==undefined)update[k]=(data as any)[k];if(Object.keys(update).length)await Company.updateOne({user_id:userId},{$set:update});return this.findByUserId(userId);},
- async updateLogo(userId:string,url:string):Promise<void>{await Company.updateOne({user_id:userId},{$set:{logo:url}});},
- async findAll(p:{page:number;limit:number;search?:string}):Promise<{companies:ICompany[];total:number}>{const f:any={};if(p.search){const re={$regex:escapeRegex(p.search),$options:'i'};f.$or=[{company_name:re},{industry:re},{location:re}];}const [docs,total]=await Promise.all([Company.find(f).sort({created_at:-1}).skip((p.page-1)*p.limit).limit(p.limit).lean(),Company.countDocuments(f)]);return {companies:docs.map((d:any)=>plain<ICompany>(d)),total};},
- async count():Promise<number>{return Company.countDocuments();}
+import { db } from '../config/database';
+import { v4 as uuidv4 } from 'uuid';
+
+export interface ICompany {
+  id: string;
+  user_id: string;
+  company_name: string;
+  logo: string;
+  website: string;
+  description: string;
+  location: string;
+  size: string;
+  industry: string;
+  is_premium?: number;
+  premium_plan?: string;
+  premium_until?: string | null;
+  created_at: string;
+}
+
+export const CompanyModel = {
+  async findById(id: string): Promise<ICompany | undefined> {
+    return db.get<ICompany>('SELECT * FROM companies WHERE id = ?', [id]);
+  },
+
+  async findByUserId(userId: string): Promise<ICompany | undefined> {
+    return db.get<ICompany>('SELECT * FROM companies WHERE user_id = ?', [userId]);
+  },
+
+  async create(data: { user_id: string; company_name: string; industry?: string; location?: string }): Promise<ICompany> {
+    const id = uuidv4();
+    await db.run(
+      'INSERT INTO companies (id, user_id, company_name, industry, location) VALUES (?, ?, ?, ?, ?)',
+      [id, data.user_id, data.company_name, data.industry || '', data.location || '']
+    );
+    return (await this.findById(id))!;
+  },
+
+  async update(userId: string, data: Partial<ICompany>): Promise<ICompany | undefined> {
+    const fields: string[] = [];
+    const values: any[] = [];
+
+    if (data.company_name !== undefined) { fields.push('company_name = ?'); values.push(data.company_name); }
+    if (data.logo !== undefined) { fields.push('logo = ?'); values.push(data.logo); }
+    if (data.website !== undefined) { fields.push('website = ?'); values.push(data.website); }
+    if (data.description !== undefined) { fields.push('description = ?'); values.push(data.description); }
+    if (data.location !== undefined) { fields.push('location = ?'); values.push(data.location); }
+    if (data.size !== undefined) { fields.push('size = ?'); values.push(data.size); }
+    if (data.industry !== undefined) { fields.push('industry = ?'); values.push(data.industry); }
+    if (data.is_premium !== undefined) { fields.push('is_premium = ?'); values.push(data.is_premium ? 1 : 0); }
+    if (data.premium_plan !== undefined) { fields.push('premium_plan = ?'); values.push(data.premium_plan); }
+    if (data.premium_until !== undefined) { fields.push('premium_until = ?'); values.push(data.premium_until); }
+
+    if (fields.length === 0) return this.findByUserId(userId);
+
+    values.push(userId);
+    await db.run(`UPDATE companies SET ${fields.join(', ')} WHERE user_id = ?`, values);
+    return this.findByUserId(userId);
+  },
+
+  async updateLogo(userId: string, logoUrl: string): Promise<void> {
+    await db.run('UPDATE companies SET logo = ? WHERE user_id = ?', [logoUrl, userId]);
+  },
+
+  async findAll(params: { page: number; limit: number; search?: string }): Promise<{ companies: ICompany[]; total: number }> {
+    const { page, limit, search } = params;
+    const offset = (page - 1) * limit;
+
+    let whereClause = '';
+    const queryParams: any[] = [];
+
+    if (search) {
+      whereClause = 'WHERE c.company_name LIKE ? OR c.industry LIKE ? OR c.location LIKE ?';
+      queryParams.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    }
+
+    const countRow = await db.get<{ total: number }>(
+      `SELECT COUNT(*) as total FROM companies c ${whereClause}`,
+      queryParams
+    );
+    const total = countRow?.total || 0;
+
+    const companies = await db.all<ICompany>(
+      `
+      SELECT c.*,
+             (SELECT COUNT(*) FROM jobs j WHERE j.company_id = c.id AND j.status = 'approved') as job_count
+      FROM companies c
+      ${whereClause}
+      ORDER BY c.is_premium DESC, job_count DESC, c.created_at DESC
+      OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+      `,
+      [...queryParams, offset, limit]
+    );
+
+    return { companies, total };
+  },
+
+  async count(): Promise<number> {
+    const row = await db.get<{ count: number }>('SELECT COUNT(*) as count FROM companies');
+    return row?.count || 0;
+  },
+
+  async upgradePremium(userId: string, plan: string, durationMonths: number = 1): Promise<ICompany | undefined> {
+    const months = Math.max(1, durationMonths);
+    const date = new Date();
+    date.setMonth(date.getMonth() + months);
+    const untilStr = date.toISOString().replace('T', ' ').substring(0, 19);
+
+    await db.run(
+      `UPDATE companies SET is_premium = 1, premium_plan = ?, premium_until = ? WHERE user_id = ?`,
+      [plan, untilStr, userId]
+    );
+
+    return this.findByUserId(userId);
+  },
+
+  async togglePremium(userId: string, isPremium: boolean, plan: string = 'vip'): Promise<ICompany | undefined> {
+    if (isPremium) {
+      const date = new Date();
+      date.setFullYear(date.getFullYear() + 1);
+      const untilStr = date.toISOString().replace('T', ' ').substring(0, 19);
+      await db.run(
+        `UPDATE companies SET is_premium = 1, premium_plan = ?, premium_until = ? WHERE user_id = ?`,
+        [plan, untilStr, userId]
+      );
+    } else {
+      await db.run(
+        `UPDATE companies SET is_premium = 0, premium_plan = 'free', premium_until = NULL WHERE user_id = ?`,
+        [userId]
+      );
+    }
+    return this.findByUserId(userId);
+  },
 };

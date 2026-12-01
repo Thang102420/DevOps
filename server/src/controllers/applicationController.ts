@@ -28,7 +28,6 @@ export const applicationController = {
         return;
       }
 
-      // Check if already applied
       const existing = await ApplicationModel.findByJobAndCandidate(job_id, userId);
       if (existing) {
         res.status(400).json({ message: 'Bạn đã ứng tuyển việc làm này rồi.' });
@@ -44,7 +43,7 @@ export const applicationController = {
         job_id,
         candidate_id: userId,
         cv_file: cvFile,
-        cover_letter: cover_letter || ''
+        cover_letter: cover_letter || '',
       });
 
       res.status(201).json({ message: 'Ứng tuyển thành công.', application });
@@ -68,8 +67,8 @@ export const applicationController = {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit)
-        }
+          totalPages: Math.ceil(total / limit),
+        },
       });
     } catch (error: any) {
       console.error('Get my applications error:', error);
@@ -90,7 +89,6 @@ export const applicationController = {
         return;
       }
 
-      // Check if the employer owns this job (admin can access all)
       if (req.user!.role !== 'admin') {
         const company = await CompanyModel.findByUserId(userId);
         if (!company || company.id !== job.company_id) {
@@ -107,11 +105,55 @@ export const applicationController = {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit)
-        }
+          totalPages: Math.ceil(total / limit),
+        },
       });
     } catch (error: any) {
       console.error('Get applications by job error:', error);
+      res.status(500).json({ message: 'Lỗi máy chủ nội bộ.' });
+    }
+  },
+
+  async getCompanyApplications(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const page = parseInt(req.query.page as string) || 1;
+      const limit = parseInt(req.query.limit as string) || 100;
+      const status = req.query.status as string;
+
+      if (user.role === 'admin') {
+        const { applications, total } = await ApplicationModel.findAllForAdmin(page, limit, status);
+        res.json({
+          data: applications,
+          pagination: {
+            page,
+            limit,
+            total,
+            totalPages: Math.ceil(total / limit),
+          },
+        });
+        return;
+      }
+
+      const company = await CompanyModel.findByUserId(user.id);
+      if (!company) {
+        res.status(404).json({ message: 'Không tìm thấy hồ sơ công ty.' });
+        return;
+      }
+
+      const { applications, total } = await ApplicationModel.findByCompany(company.id, page, limit, status);
+
+      res.json({
+        data: applications,
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit),
+        },
+      });
+    } catch (error: any) {
+      console.error('Get company applications error:', error);
       res.status(500).json({ message: 'Lỗi máy chủ nội bộ.' });
     }
   },
@@ -139,7 +181,6 @@ export const applicationController = {
         return;
       }
 
-      // Check if the employer owns the job (admin can update all)
       if (req.user!.role !== 'admin') {
         const company = await CompanyModel.findByUserId(userId);
         if (!company || company.id !== application.company_id) {
@@ -168,7 +209,6 @@ export const applicationController = {
         return;
       }
 
-      // Check if the employer owns the job (admin can download all)
       if (req.user!.role !== 'admin') {
         const company = await CompanyModel.findByUserId(userId);
         if (!company || company.id !== application.company_id) {
@@ -193,5 +233,5 @@ export const applicationController = {
       console.error('Download CV error:', error);
       res.status(500).json({ message: 'Lỗi máy chủ nội bộ.' });
     }
-  }
+  },
 };
