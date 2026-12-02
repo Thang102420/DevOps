@@ -23,15 +23,15 @@ import {
 
 const TARGETS = {
   categories: 42,
-  companies: 290,
-  employers: 450,
-  candidates: 9000,
-  jobs: 1900,
-  resumes: 5600,
-  applications: 19000,
-  savedJobs: 9200,
-  jobViews: 96000,
-  notifications: 14500,
+  companies: 350,
+  employers: 600,
+  candidates: 15000,
+  jobs: 3500,
+  resumes: 8500,
+  applications: 32000,
+  savedJobs: 14000,
+  jobViews: 150000,
+  notifications: 22000,
 };
 
 type TxLike = {
@@ -494,9 +494,9 @@ export async function seedScaleData(): Promise<void> {
 
     // Ensure flagship demo accounts (especially FPT Software) have rich job & expired coverage too
     let comp = generatedCompanyPool[Math.floor(rng() * generatedCompanyPool.length)];
-    if (fptComp && jobRows.length < Math.min(48, Math.floor(jobsNeeded * 0.14))) {
+    if (fptComp && jobRows.length < Math.min(320, Math.floor(jobsNeeded * 0.22))) {
       comp = fptComp;
-    } else if (flagshipCompanies.length > 0 && jobRows.length < Math.floor(jobsNeeded * 0.25)) {
+    } else if (flagshipCompanies.length > 0 && jobRows.length < Math.floor(jobsNeeded * 0.36)) {
       comp = flagshipCompanies[jobRows.length % flagshipCompanies.length];
     }
     const domain = DOMAIN_SPECS.find((d) => d.domainKey === comp.domainKey) || DOMAIN_SPECS[0];
@@ -540,7 +540,8 @@ export async function seedScaleData(): Promise<void> {
         );
         deadlineStr = formatSqlDateOnly(deadlineDate);
       } else {
-        createdAt = new Date(Math.min(compCreatedMs, yesterdayMs - 2 * 24 * 60 * 60 * 1000));
+        const minValidStart = new Date(Math.min(compCreatedMs, yesterdayMs - 24 * 60 * 60 * 1000));
+        createdAt = randomDateInRange(minValidStart, new Date(yesterdayMs - 3600 * 1000), rng, 1.0);
         deadlineStr = formatSqlDateOnly(new Date(yesterdayMs));
       }
     } else if (status === 'pending') {
