@@ -13,7 +13,8 @@ import {
   Moon,
   LogOut,
   ShieldCheck,
-  ExternalLink
+  ExternalLink,
+  CreditCard
 } from 'lucide-react';
 import Sidebar, { SidebarItem } from './Sidebar';
 import useAuthStore from '@/store/authStore';
@@ -33,6 +34,7 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
     { icon: LayoutDashboard, label: 'Dashboard', path: '/admin/dashboard' },
     { icon: Users, label: 'Quản lý người dùng', path: '/admin/users' },
     { icon: Building2, label: 'Doanh nghiệp đăng ký', path: '/admin/companies' },
+    { icon: CreditCard, label: 'Thanh toán Premium', path: '/admin/payments' },
     { icon: Tags, label: 'Ngành nghề & Danh mục', path: '/admin/job-categories' },
     { icon: FileCheck, label: 'Duyệt tin tuyển dụng', path: '/admin/pending-jobs' },
     { icon: Briefcase, label: 'Quản lý tin toàn sàn', path: '/employer/jobs' },

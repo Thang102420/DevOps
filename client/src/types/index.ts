@@ -311,3 +311,41 @@ export interface AICandidateEvaluation {
   interviewFocus: string[];
   disclaimer: string;
 }
+
+export type PaymentMethod = 'vietqr' | 'momo_qr' | 'vnpay_qr';
+export type PaymentStatus = 'pending' | 'waiting_verification' | 'paid' | 'rejected' | 'cancelled' | 'expired';
+
+export interface PremiumPayment {
+  id: string;
+  order_code: string;
+  company_id: string;
+  user_id: string;
+  plan_id: 'pro' | 'vip';
+  plan_name: string;
+  duration_months: number;
+  amount: number;
+  payment_method: PaymentMethod;
+  status: PaymentStatus;
+  transfer_note: string;
+  qr_payload?: string;
+  qr_data_url?: string;
+  bank_code: string;
+  account_number: string;
+  account_name: string;
+  transaction_ref: string;
+  admin_note: string;
+  paid_at: string | null;
+  verified_by: string | null;
+  expires_at: string;
+  created_at: string;
+  updated_at: string;
+  company_name?: string;
+  employer_email?: string;
+}
+
+export interface PaymentSummary {
+  totalRevenue: number;
+  paidCount: number;
+  waitingCount: number;
+  pendingCount: number;
+}

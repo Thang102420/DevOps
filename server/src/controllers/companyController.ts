@@ -90,22 +90,10 @@ export const companyController = {
     }
   },
 
-  async upgradePremium(req: AuthRequest, res: Response): Promise<void> {
+  async upgradePremium(_req: AuthRequest, res: Response): Promise<void> {
     try {
-      const userId = req.user!.id;
-      const { plan = 'vip', duration_months = 1 } = req.body;
-
-      const company = await CompanyModel.findByUserId(userId);
-      if (!company) {
-        res.status(404).json({ message: 'Không tìm thấy hồ sơ công ty.' });
-        return;
-      }
-
-      const updated = await CompanyModel.upgradePremium(userId, plan, duration_months);
-
-      res.json({
-        message: 'Nâng cấp gói Premium VIP thành công!',
-        company: updated,
+      res.status(402).json({
+        message: 'Vui lòng tạo đơn thanh toán QR tại /api/payments/premium/create và hoàn tất thanh toán để kích hoạt gói Premium.',
       });
     } catch (error: any) {
       console.error('Upgrade premium error:', error);

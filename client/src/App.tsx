@@ -42,6 +42,7 @@ import AdminCompaniesPage from '@/pages/admin/AdminCompaniesPage';
 import AdminCategoriesPage from '@/pages/admin/AdminCategoriesPage';
 import AdminPendingJobsPage from '@/pages/admin/AdminPendingJobsPage';
 import AdminAnalyticsPage from '@/pages/admin/AdminAnalyticsPage';
+import AdminPaymentsPage from '@/pages/admin/AdminPaymentsPage';
 
 // Unauthorized Redirect Helper (shows toast once cleanly)
 const UnauthorizedRedirect: React.FC<{ to: string; message: string }> = ({ to, message }) => {
@@ -298,6 +299,7 @@ const App: React.FC = () => {
           <Route path="dashboard" element={<AdminDashboard />} />
           <Route path="users" element={<AdminUsersPage />} />
           <Route path="companies" element={<AdminCompaniesPage />} />
+          <Route path="payments" element={<AdminPaymentsPage />} />
           <Route path="job-categories" element={<AdminCategoriesPage />} />
           <Route path="pending-jobs" element={<AdminPendingJobsPage />} />
           <Route path="analytics" element={<AdminAnalyticsPage />} />

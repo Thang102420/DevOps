@@ -2,10 +2,15 @@ import sql from 'mssql';
 import fs from 'fs';
 import path from 'path';
 
+export type SqlAuthMode = 'sql' | 'windows';
+
 export interface SqlConnectionSettings {
+  authMode: SqlAuthMode;
   server: string;
   port?: number;
   instanceName?: string;
+  legacyServerString: string;
+  odbcDriver: string;
   database: string;
   user: string;
   password: string;
@@ -15,24 +20,38 @@ export interface SqlConnectionSettings {
   requestTimeout: number;
 }
 
-function parseServerAndInstance(): { server: string; instanceName?: string } {
+function parseServerAndInstance(): { server: string; instanceName?: string; legacyServerString: string } {
   const rawHost = (process.env.DB_HOST || process.env.MSSQL_HOST || '').trim();
+  const legacyServer = (process.env.MSSQL_SERVER || '').trim();
+
   if (rawHost) {
-    return { server: rawHost, instanceName: process.env.DB_INSTANCE?.trim() || undefined };
+    const instanceName = process.env.DB_INSTANCE?.trim() || undefined;
+    return {
+      server: rawHost,
+      instanceName,
+      legacyServerString: legacyServer || (instanceName ? `${rawHost}\\${instanceName}` : rawHost),
+    };
   }
 
-  const legacyServer = (process.env.MSSQL_SERVER || '').trim();
   if (legacyServer) {
     const parts = legacyServer.split('\\');
     const hostPart = parts[0] === '.' || !parts[0] ? 'localhost' : parts[0];
-    return { server: hostPart, instanceName: parts[1] || process.env.DB_INSTANCE?.trim() || undefined };
+    return {
+      server: hostPart,
+      instanceName: parts[1] || process.env.DB_INSTANCE?.trim() || undefined,
+      legacyServerString: legacyServer,
+    };
   }
 
-  return { server: 'localhost', instanceName: process.env.DB_INSTANCE?.trim() || undefined };
+  return {
+    server: 'localhost',
+    instanceName: process.env.DB_INSTANCE?.trim() || undefined,
+    legacyServerString: '.\\SQLEXPRESS',
+  };
 }
 
 export function getSqlSettings(): SqlConnectionSettings {
-  const { server, instanceName } = parseServerAndInstance();
+  const { server, instanceName, legacyServerString } = parseServerAndInstance();
   const database = (process.env.DB_NAME || process.env.MSSQL_DATABASE || 'JobPortalDb').trim();
   const user = (process.env.DB_USER || process.env.MSSQL_USER || '').trim();
   const password = process.env.DB_PASSWORD ?? process.env.MSSQL_PASSWORD ?? '';
@@ -40,15 +59,26 @@ export function getSqlSettings(): SqlConnectionSettings {
   const parsedPort = portRaw ? parseInt(portRaw, 10) : 1433;
   const port = instanceName && !portRaw ? undefined : (Number.isFinite(parsedPort) ? parsedPort : 1433);
 
+  const explicitAuthMode = (process.env.DB_AUTH_MODE || '').trim().toLowerCase();
+  const authMode: SqlAuthMode =
+    explicitAuthMode === 'windows' ||
+    (process.platform === 'win32' && !explicitAuthMode && !user && !password)
+      ? 'windows'
+      : 'sql';
+
+  const odbcDriver = (process.env.MSSQL_ODBC_DRIVER || 'ODBC Driver 17 for SQL Server').trim();
   const encrypt = (process.env.DB_ENCRYPT || 'true').trim().toLowerCase() !== 'false';
   const trustServerCertificate = (process.env.DB_TRUST_SERVER_CERTIFICATE || 'true').trim().toLowerCase() !== 'false';
   const connectionTimeout = Math.max(5000, parseInt(process.env.DB_CONNECTION_TIMEOUT || '30000', 10) || 30000);
   const requestTimeout = Math.max(5000, parseInt(process.env.DB_REQUEST_TIMEOUT || '30000', 10) || 30000);
 
   return {
+    authMode,
     server,
     port,
     instanceName,
+    legacyServerString,
+    odbcDriver,
     database,
     user,
     password,
@@ -59,8 +89,42 @@ export function getSqlSettings(): SqlConnectionSettings {
   };
 }
 
-export function buildMssqlConfig(databaseOverride?: string, requestTimeoutOverride?: number): sql.config {
+function resolveDriverModule(authMode: SqlAuthMode): any {
+  if (authMode === 'windows') {
+    if (process.platform !== 'win32') {
+      throw new Error('Windows Authentication (msnodesqlv8) chỉ hỗ trợ trên Windows. Hãy cấu hình DB_USER và DB_PASSWORD cho Linux/Docker.');
+    }
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      return require('mssql/msnodesqlv8');
+    } catch {
+      throw new Error('Thiếu driver msnodesqlv8 cho Windows Authentication. Hãy chạy npm --prefix server install msnodesqlv8 hoặc cấu hình DB_USER/DB_PASSWORD.');
+    }
+  }
+  return sql;
+}
+
+export function buildMssqlConfig(databaseOverride?: string, requestTimeoutOverride?: number): any {
   const settings = getSqlSettings();
+  const targetDb = databaseOverride || settings.database;
+
+  if (settings.authMode === 'windows') {
+    const connStr =
+      process.env.MSSQL_CONNECTION_STRING && targetDb === settings.database
+        ? process.env.MSSQL_CONNECTION_STRING
+        : `Driver={${settings.odbcDriver}};Server=${settings.legacyServerString};Database=${targetDb};Trusted_Connection=yes;TrustServerCertificate=yes;`;
+
+    return {
+      connectionString: connStr,
+      connectionTimeout: settings.connectionTimeout,
+      requestTimeout: requestTimeoutOverride ?? settings.requestTimeout,
+      pool: {
+        max: 20,
+        min: 2,
+        idleTimeoutMillis: 30000,
+      },
+    };
+  }
 
   if (!settings.user || !settings.password) {
     throw new Error(
@@ -79,7 +143,7 @@ export function buildMssqlConfig(databaseOverride?: string, requestTimeoutOverri
   return {
     server: settings.server,
     ...(settings.port && !options.instanceName ? { port: settings.port } : {}),
-    database: databaseOverride || settings.database,
+    database: targetDb,
     user: settings.user,
     password: settings.password,
     connectionTimeout: settings.connectionTimeout,
@@ -93,8 +157,10 @@ export function buildMssqlConfig(databaseOverride?: string, requestTimeoutOverri
   };
 }
 
-export async function createSqlPool(databaseOverride?: string, requestTimeoutOverride?: number): Promise<sql.ConnectionPool> {
-  const pool = new sql.ConnectionPool(buildMssqlConfig(databaseOverride, requestTimeoutOverride));
+export async function createSqlPool(databaseOverride?: string, requestTimeoutOverride?: number): Promise<any> {
+  const settings = getSqlSettings();
+  const driver = resolveDriverModule(settings.authMode);
+  const pool = new driver.ConnectionPool(buildMssqlConfig(databaseOverride, requestTimeoutOverride));
   return pool.connect();
 }
 
@@ -126,24 +192,26 @@ function convertPlaceholders(sqlText: string): string {
   return result;
 }
 
-function bindParameters(request: sql.Request, params: any[] = []): sql.Request {
+function bindParameters(request: any, driver: any, params: any[] = []): any {
   const flatParams = params.length === 1 && Array.isArray(params[0]) ? params[0] : params;
 
   flatParams.forEach((val: any, idx: number) => {
     if (val === undefined || val === null) {
-      request.input(`arg${idx}`, sql.NVarChar, null);
+      request.input(`arg${idx}`, driver.NVarChar, null);
     } else if (typeof val === 'number') {
       if (Number.isInteger(val)) {
-        request.input(`arg${idx}`, sql.Int, val);
+        request.input(`arg${idx}`, driver.Int, val);
       } else {
-        request.input(`arg${idx}`, sql.Float, val);
+        request.input(`arg${idx}`, driver.Float, val);
       }
     } else if (typeof val === 'boolean') {
-      request.input(`arg${idx}`, sql.Int, val ? 1 : 0);
+      request.input(`arg${idx}`, driver.Int, val ? 1 : 0);
+    } else if (val instanceof Date) {
+      request.input(`arg${idx}`, driver.DateTime2, val);
     } else if (Buffer.isBuffer(val)) {
-      request.input(`arg${idx}`, sql.VarBinary(sql.MAX), val);
+      request.input(`arg${idx}`, driver.VarBinary(driver.MAX), val);
     } else {
-      request.input(`arg${idx}`, sql.NVarChar(sql.MAX), String(val));
+      request.input(`arg${idx}`, driver.NVarChar(driver.MAX), String(val));
     }
   });
 
@@ -151,16 +219,18 @@ function bindParameters(request: sql.Request, params: any[] = []): sql.Request {
 }
 
 class SqlServerDatabase {
-  private pool: sql.ConnectionPool | null = null;
+  private pool: any = null;
+  private driver: any = sql;
 
   async init(): Promise<void> {
     if (this.pool?.connected) return;
 
     const settings = getSqlSettings();
+    this.driver = resolveDriverModule(settings.authMode);
     const safeDbName = settings.database.replace(/[^a-zA-Z0-9_]/g, '');
 
     // 1. Ensure target database exists via master (gracefully continue if restricted e.g. on managed RDS)
-    let masterPool: sql.ConnectionPool | null = null;
+    let masterPool: any = null;
     try {
       masterPool = await createSqlPool('master');
       await masterPool.request().query(`
@@ -181,9 +251,9 @@ class SqlServerDatabase {
     this.pool = await createSqlPool(settings.database);
   }
 
-  private createRequest(params: any[] = []): sql.Request {
+  private createRequest(params: any[] = []): any {
     if (!this.pool) throw new Error('Database not initialized');
-    return bindParameters(this.pool.request(), params);
+    return bindParameters(this.pool.request(), this.driver, params);
   }
 
   async all<T = any>(sqlText: string, params: any[] = []): Promise<T[]> {
@@ -219,12 +289,13 @@ class SqlServerDatabase {
     run: (sqlText: string, params?: any[]) => Promise<{ changes: number }>;
   }) => Promise<T>): Promise<T> {
     if (!this.pool) throw new Error('Database not initialized');
-    const transaction = new sql.Transaction(this.pool);
+    const driver = this.driver;
+    const transaction = new driver.Transaction(this.pool);
     await transaction.begin();
     try {
       const txRunner = {
         all: async <R = any>(sqlText: string, params: any[] = []): Promise<R[]> => {
-          const req = bindParameters(new sql.Request(transaction), params);
+          const req = bindParameters(new driver.Request(transaction), driver, params);
           const result = await req.query(convertPlaceholders(sqlText));
           return (result.recordset || []) as R[];
         },
@@ -233,7 +304,7 @@ class SqlServerDatabase {
           return rows[0];
         },
         run: async (sqlText: string, params: any[] = []): Promise<{ changes: number }> => {
-          const req = bindParameters(new sql.Request(transaction), params);
+          const req = bindParameters(new driver.Request(transaction), driver, params);
           const result = await req.query(convertPlaceholders(sqlText));
           const changes = Array.isArray(result.rowsAffected)
             ? result.rowsAffected.reduce((sum: number, n: number) => sum + n, 0)
@@ -267,7 +338,7 @@ class SqlServerDatabase {
     }
   }
 
-  getPool(): sql.ConnectionPool | null {
+  getPool(): any {
     return this.pool;
   }
 }
@@ -447,6 +518,32 @@ export async function initializeDatabase(): Promise<void> {
       created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
       updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
     );
+
+    IF OBJECT_ID(N'dbo.premium_payments', N'U') IS NULL
+    CREATE TABLE dbo.premium_payments (
+      id NVARCHAR(64) PRIMARY KEY,
+      order_code NVARCHAR(50) NOT NULL UNIQUE,
+      company_id NVARCHAR(64) NOT NULL FOREIGN KEY REFERENCES dbo.companies(id) ON DELETE CASCADE,
+      user_id NVARCHAR(64) NOT NULL FOREIGN KEY REFERENCES dbo.users(id),
+      plan_id NVARCHAR(50) NOT NULL CHECK (plan_id IN ('pro', 'vip')),
+      plan_name NVARCHAR(255) NOT NULL,
+      duration_months INT NOT NULL DEFAULT 1,
+      amount INT NOT NULL,
+      payment_method NVARCHAR(50) NOT NULL DEFAULT 'vietqr' CHECK (payment_method IN ('vietqr', 'momo_qr', 'vnpay_qr')),
+      status NVARCHAR(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'waiting_verification', 'paid', 'rejected', 'cancelled', 'expired')),
+      transfer_note NVARCHAR(255) NOT NULL,
+      qr_payload NVARCHAR(MAX) DEFAULT '',
+      bank_code NVARCHAR(50) DEFAULT '',
+      account_number NVARCHAR(100) DEFAULT '',
+      account_name NVARCHAR(255) DEFAULT '',
+      transaction_ref NVARCHAR(255) DEFAULT '',
+      admin_note NVARCHAR(500) DEFAULT '',
+      paid_at DATETIME2 NULL,
+      verified_by NVARCHAR(64) NULL,
+      expires_at DATETIME2 NOT NULL,
+      created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+      updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+    );
   `);
 
   // Auto-bootstrap database from snapshot.json if fresh/empty
@@ -487,7 +584,11 @@ export async function initializeDatabase(): Promise<void> {
     // ignore if tables are empty
   }
 
-  console.log(`✅ Connected to SQL Server (${settings.server}${settings.port ? ':' + settings.port : ''} / ${settings.database})`);
+  const targetDesc =
+    settings.authMode === 'windows'
+      ? `${settings.legacyServerString} / ${settings.database} (Windows Auth)`
+      : `${settings.server}${settings.port ? ':' + settings.port : ''} / ${settings.database} (Tedious SQL Auth)`;
+  console.log(`✅ Connected to SQL Server (${targetDesc})`);
 }
 
 export async function closeDatabase(): Promise<void> {

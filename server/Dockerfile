@@ -6,7 +6,7 @@ FROM node:22-alpine AS builder
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm ci || npm install
+RUN npm ci --omit=optional || npm install --omit=optional
 
 COPY tsconfig.json ./
 COPY src ./src
@@ -22,7 +22,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 
 COPY package*.json ./
-RUN npm ci --omit=dev || npm install --omit=dev
+RUN npm ci --omit=dev --omit=optional || npm install --omit=dev --omit=optional
 
 COPY --from=builder /app/dist ./dist
 COPY data ./data

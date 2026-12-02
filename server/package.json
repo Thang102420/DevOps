@@ -19,6 +19,7 @@
     "mssql": "^12.8.3",
     "multer": "^1.4.5-lts.1",
     "pdf-parse": "^1.1.1",
+    "qrcode": "^1.5.4",
     "uuid": "^9.0.0"
   },
   "devDependencies": {
@@ -30,8 +31,12 @@
     "@types/multer": "^1.4.11",
     "@types/node": "^20.10.0",
     "@types/pdf-parse": "^1.1.5",
+    "@types/qrcode": "^1.5.6",
     "@types/uuid": "^9.0.7",
     "tsx": "^4.7.0",
     "typescript": "^5.3.3"
+  },
+  "optionalDependencies": {
+    "msnodesqlv8": "^6.3.0"
   }
 }

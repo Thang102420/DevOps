@@ -28,7 +28,7 @@ jobs:
 
       - name: 3. Install & Build Backend (TypeScript + mssql Tedious)
         run: |
-          npm --prefix server ci
+          npm --prefix server ci --omit=optional
           npm --prefix server run build
 
       - name: 4. Install & Build Frontend (React + Vite)
