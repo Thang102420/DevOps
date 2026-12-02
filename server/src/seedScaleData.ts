@@ -23,15 +23,15 @@ import {
 
 const TARGETS = {
   categories: 42,
-  companies: 260,
-  employers: 360,
-  candidates: 6500,
-  jobs: 1500,
-  resumes: 4500,
-  applications: 14000,
-  savedJobs: 7200,
-  jobViews: 72000,
-  notifications: 12500,
+  companies: 290,
+  employers: 450,
+  candidates: 9000,
+  jobs: 1900,
+  resumes: 5600,
+  applications: 19000,
+  savedJobs: 9200,
+  jobViews: 96000,
+  notifications: 14500,
 };
 
 type TxLike = {
@@ -219,7 +219,7 @@ export async function seedScaleData(): Promise<void> {
     const fullName = `${surname} ${mid} ${given}`;
     const phone = `0${['90', '91', '98', '32', '88'][empSeq % 5]}00${String(10000 + (empSeq % 89999))}`;
     const city = pickWeightedCity(rng);
-    const createdAt = randomDateInRange(historyStart, new Date(now.getTime() - 12 * 24 * 60 * 60 * 1000), rng, 1.3);
+    const createdAt = randomDateInRange(historyStart, new Date(now.getTime() - 12 * 24 * 60 * 60 * 1000), rng, 0.95);
 
     empUsersRows.push([userId, email, simulatedPasswordHash, 'employer', 'active', 1, createdAt]);
 
@@ -375,7 +375,7 @@ export async function seedScaleData(): Promise<void> {
 
     const domain = DOMAIN_SPECS[Math.floor(rng() * DOMAIN_SPECS.length)];
     const city = pickWeightedCity(rng);
-    const createdAt = randomDateInRange(historyStart, new Date(now.getTime() - 2 * 60 * 60 * 1000), rng, 1.45);
+    const createdAt = randomDateInRange(historyStart, new Date(now.getTime() - 2 * 60 * 60 * 1000), rng, 0.95);
     const phone = `0${['90', '91', '98', '97', '32', '35', '70', '88'][candSeq % 8]}00${String(10000 + (candSeq % 89999))}`;
     const education = domain.educations[Math.floor(rng() * domain.educations.length)];
     const major = domain.majors[Math.floor(rng() * domain.majors.length)];
@@ -446,7 +446,11 @@ export async function seedScaleData(): Promise<void> {
     'SELECT id, company_id, category_id, title, status, deadline, created_at FROM dbo.jobs'
   );
   const existingJobTitlesPerComp = new Set(existingJobs.map((j) => `${j.company_id}:${j.title.toLowerCase()}`));
+  const existingJobIds = new Set(existingJobs.map((j) => j.id));
   const jobsNeeded = Math.max(0, TARGETS.jobs - existingJobs.length);
+
+  const flagshipCompanies = generatedCompanyPool.filter((c) => existingCompanies.some((ec) => ec.id === c.id && c.is_premium));
+  const fptComp = generatedCompanyPool.find((c) => c.company_name.toLowerCase().includes('fpt'));
 
   const jobRows: any[][] = [];
   const allJobPool: {
@@ -475,14 +479,26 @@ export async function seedScaleData(): Promise<void> {
       deadline: ej.deadline,
       created_at: new Date(ej.created_at),
       isVipCompany: Boolean(comp?.is_premium),
-      popularityWeight: 1 + rng() * 3,
+      popularityWeight: (fptComp && ej.company_id === fptComp.id ? 6.0 : comp?.is_premium ? 2.2 : 1.0) * (1 + rng() * 2.5),
     });
   }
 
   let jobSeq = 1;
   while (jobRows.length < jobsNeeded) {
-    // VIP companies post slightly more often cleanly
-    const comp = generatedCompanyPool[Math.floor(rng() * generatedCompanyPool.length)];
+    let jobId = deterministicUuid(`sim-job-${jobSeq}`);
+    while (existingJobIds.has(jobId)) {
+      jobSeq++;
+      jobId = deterministicUuid(`sim-job-${jobSeq}`);
+    }
+    existingJobIds.add(jobId);
+
+    // Ensure flagship demo accounts (especially FPT Software) have rich job & expired coverage too
+    let comp = generatedCompanyPool[Math.floor(rng() * generatedCompanyPool.length)];
+    if (fptComp && jobRows.length < Math.min(48, Math.floor(jobsNeeded * 0.14))) {
+      comp = fptComp;
+    } else if (flagshipCompanies.length > 0 && jobRows.length < Math.floor(jobsNeeded * 0.25)) {
+      comp = flagshipCompanies[jobRows.length % flagshipCompanies.length];
+    }
     const domain = DOMAIN_SPECS.find((d) => d.domainKey === comp.domainKey) || DOMAIN_SPECS[0];
     const domainCats = categoriesWithDomain.filter((c) => c.domainKey === domain.domainKey);
     const cat = domainCats.length > 0
@@ -515,21 +531,26 @@ export async function seedScaleData(): Promise<void> {
     let deadlineStr: string;
 
     if (status === 'expired') {
-      const maxExpiredStart = new Date(now.getTime() - 25 * 24 * 60 * 60 * 1000);
-      const safeStart = new Date(Math.min(compCreatedMs, maxExpiredStart.getTime() - 10 * 24 * 60 * 60 * 1000));
-      createdAt = randomDateInRange(safeStart, maxExpiredStart, rng, 1.0);
-      const deadlineDate = new Date(
-        Math.min(now.getTime() - 2 * 24 * 60 * 60 * 1000, createdAt.getTime() + (15 + Math.floor(rng() * 45)) * 24 * 60 * 60 * 1000)
-      );
-      deadlineStr = formatSqlDateOnly(deadlineDate);
+      const yesterdayMs = now.getTime() - 24 * 60 * 60 * 1000;
+      if (compCreatedMs < yesterdayMs - 5 * 24 * 60 * 60 * 1000) {
+        const maxExpiredStart = new Date(yesterdayMs - 5 * 24 * 60 * 60 * 1000);
+        createdAt = randomDateInRange(new Date(compCreatedMs), maxExpiredStart, rng, 0.95);
+        const deadlineDate = new Date(
+          Math.min(yesterdayMs, createdAt.getTime() + (4 + Math.floor(rng() * 40)) * 24 * 60 * 60 * 1000)
+        );
+        deadlineStr = formatSqlDateOnly(deadlineDate);
+      } else {
+        createdAt = new Date(Math.min(compCreatedMs, yesterdayMs - 2 * 24 * 60 * 60 * 1000));
+        deadlineStr = formatSqlDateOnly(new Date(yesterdayMs));
+      }
     } else if (status === 'pending') {
       const recentStart = new Date(Math.max(compCreatedMs, now.getTime() - 21 * 24 * 60 * 60 * 1000));
-      createdAt = randomDateInRange(recentStart, now, rng, 1.5);
+      createdAt = randomDateInRange(recentStart, now, rng, 1.3);
       const futureDeadline = new Date(now.getTime() + (20 + Math.floor(rng() * 60)) * 24 * 60 * 60 * 1000);
       deadlineStr = formatSqlDateOnly(futureDeadline);
     } else {
       const safeStart = new Date(Math.min(compCreatedMs, now.getTime() - 5 * 24 * 60 * 60 * 1000));
-      createdAt = randomDateInRange(safeStart, new Date(now.getTime() - 6 * 60 * 60 * 1000), rng, 1.45);
+      createdAt = randomDateInRange(safeStart, new Date(now.getTime() - 6 * 60 * 60 * 1000), rng, 0.95);
       const futureDeadline = new Date(now.getTime() + (10 + Math.floor(rng() * 140)) * 24 * 60 * 60 * 1000);
       deadlineStr = formatSqlDateOnly(futureDeadline);
     }
@@ -550,7 +571,7 @@ export async function seedScaleData(): Promise<void> {
       `- Ưu tiên ứng viên có kinh nghiệm thực chiến với các dự án quy mô ${comp.industry}.`,
     ].join('\n');
 
-    const jobId = deterministicUuid(`sim-job-${jobSeq}`);
+    // jobId already reserved above
     jobSeq++;
 
     jobRows.push([
@@ -584,7 +605,7 @@ export async function seedScaleData(): Promise<void> {
       deadline: deadlineStr,
       created_at: createdAt,
       isVipCompany: Boolean(comp.is_premium),
-      popularityWeight: (comp.is_premium ? 2.2 : 1.0) * (0.4 + rng() * 2.5),
+      popularityWeight: (fptComp && comp.id === fptComp.id ? 6.5 : comp.is_premium ? 2.4 : 1.0) * (0.5 + rng() * 2.5),
     });
   }
 
@@ -601,19 +622,29 @@ export async function seedScaleData(): Promise<void> {
   }
 
   // ------------------------------------------------------------------
-  // 5. CV RESUMES (Target: 4,500 — lightweight metadata without BLOB bloat)
+  // 5. CV RESUMES (Target: 5,600 — lightweight metadata without BLOB bloat)
   // ------------------------------------------------------------------
-  const existingResumeCount = Number(baseline.resumes || 0);
-  const resumesNeeded = Math.max(0, TARGETS.resumes - existingResumeCount);
+  const existingResumeRows = await db.all<{ id: string }>('SELECT id FROM dbo.candidate_resumes');
+  const existingResumeIds = new Set(existingResumeRows.map((r) => r.id));
+  const resumesNeeded = Math.max(0, TARGETS.resumes - existingResumeRows.length);
   const resumeRows: any[][] = [];
 
+  let resumeSeq = 1;
   for (let i = 1; i <= resumesNeeded; i++) {
+    let resumeId = deterministicUuid(`sim-resume-${resumeSeq}`);
+    while (existingResumeIds.has(resumeId)) {
+      resumeSeq++;
+      resumeId = deterministicUuid(`sim-resume-${resumeSeq}`);
+    }
+    existingResumeIds.add(resumeId);
+    resumeSeq++;
+
     const cand = candidatePool[(i * 7) % candidatePool.length];
     const domain = DOMAIN_SPECS.find((d) => d.domainKey === cand.domainKey) || DOMAIN_SPECS[0];
     const skills = pickSubset(domain.skills, 4, 6, rng);
     const slugName = stripVietnamese(cand.full_name).replace(/\s+/g, '_') || 'UngVien';
     const roleHint = stripVietnamese(domain.roles[i % domain.roles.length]).replace(/\s+/g, '_').slice(0, 28);
-    const createdAt = randomDateInRange(cand.created_at, now, rng, 1.3);
+    const createdAt = randomDateInRange(cand.created_at, now, rng, 1.1);
     const parsedText = `Họ tên: ${cand.full_name}\nVị trí mục tiêu: ${domain.roles[i % domain.roles.length]}\nĐịa điểm: ${cand.city}\nKỹ năng nổi bật: ${skills.join(', ')}\nHọc vấn: ${domain.educations[i % domain.educations.length]} - Chuyên ngành ${domain.majors[i % domain.majors.length]}.`;
     const metadata = JSON.stringify({
       skills,
@@ -624,7 +655,7 @@ export async function seedScaleData(): Promise<void> {
     });
 
     resumeRows.push([
-      deterministicUuid(`sim-resume-${i}`),
+      resumeId,
       cand.id,
       `CV_${slugName}_${roleHint}.pdf`,
       'application/pdf',
@@ -650,7 +681,8 @@ export async function seedScaleData(): Promise<void> {
   // ------------------------------------------------------------------
   // 6. APPLICATIONS (Target: 14,000, strictly eligible jobs & unique pairs)
   // ------------------------------------------------------------------
-  const existingApps = await db.all<{ job_id: string; candidate_id: string }>('SELECT job_id, candidate_id FROM dbo.applications');
+  const existingApps = await db.all<{ id: string; job_id: string; candidate_id: string }>('SELECT id, job_id, candidate_id FROM dbo.applications');
+  const existingAppIds = new Set(existingApps.map((a) => a.id));
   const appPairSet = new Set(existingApps.map((a) => `${a.job_id}:${a.candidate_id}`));
   const existingAppCountByJob = new Map<string, number>();
   for (const a of existingApps) {
@@ -730,7 +762,12 @@ export async function seedScaleData(): Promise<void> {
       else status = 'rejected';
     }
 
-    const appId = deterministicUuid(`sim-app-${appSeq}`);
+    let appId = deterministicUuid(`sim-app-${appSeq}`);
+    while (existingAppIds.has(appId)) {
+      appSeq++;
+      appId = deterministicUuid(`sim-app-${appSeq}`);
+    }
+    existingAppIds.add(appId);
     appSeq++;
     const cvFile = `/uploads/simulated/cv_${cand.id.slice(0, 8)}.pdf`;
     const coverLetter = `Kính gửi Quý công ty, tôi rất quan tâm đến vị trí ${job.title} và mong muốn đóng góp năng lực chuyên môn của mình vào sự phát triển của đội ngũ.`;
@@ -768,7 +805,8 @@ export async function seedScaleData(): Promise<void> {
   // ------------------------------------------------------------------
   // 7. SAVED JOBS (Target: 7,200)
   // ------------------------------------------------------------------
-  const existingSaved = await db.all<{ user_id: string; job_id: string }>('SELECT user_id, job_id FROM dbo.saved_jobs');
+  const existingSaved = await db.all<{ id: string; user_id: string; job_id: string }>('SELECT id, user_id, job_id FROM dbo.saved_jobs');
+  const existingSavedIds = new Set(existingSaved.map((s) => s.id));
   const savedSet = new Set(existingSaved.map((s) => `${s.user_id}:${s.job_id}`));
   const savedNeeded = Math.max(0, TARGETS.savedJobs - existingSaved.length);
   const savedRows: any[][] = [];
@@ -797,9 +835,16 @@ export async function seedScaleData(): Promise<void> {
     if (savedSet.has(pairKey)) continue;
     savedSet.add(pairKey);
 
+    let saveId = deterministicUuid(`sim-save-${saveSeq}`);
+    while (existingSavedIds.has(saveId)) {
+      saveSeq++;
+      saveId = deterministicUuid(`sim-save-${saveSeq}`);
+    }
+    existingSavedIds.add(saveId);
+    saveSeq++;
     const startBound = new Date(Math.min(now.getTime() - 60000, Math.max(job.created_at.getTime(), cand.created_at.getTime())));
-    const createdAt = randomDateInRange(startBound, now, rng, 1.4);
-    savedRows.push([deterministicUuid(`sim-save-${saveSeq++}`), cand.id, job.id, 1, createdAt]);
+    const createdAt = randomDateInRange(startBound, now, rng, 1.1);
+    savedRows.push([saveId, cand.id, job.id, 1, createdAt]);
   }
 
   if (savedRows.length > 0) {
@@ -809,27 +854,48 @@ export async function seedScaleData(): Promise<void> {
   // ------------------------------------------------------------------
   // 8. JOB VIEWS (Target: 72,000 rows in dbo.job_views + sync jobs.views_count)
   // ------------------------------------------------------------------
-  const existingViewCount = Number(baseline.jobViews || 0);
+  const existingViewIdsRows = await db.all<{ id: string }>('SELECT id FROM dbo.job_views');
+  const existingViewIds = new Set(existingViewIdsRows.map((v) => v.id));
+  const existingViewCount = existingViewIdsRows.length;
   const viewsNeeded = Math.max(0, TARGETS.jobViews - existingViewCount);
   const viewRows: any[][] = [];
+  let viewSeq = 1;
+  const nextViewId = () => {
+    let vid = deterministicUuid(`sim-view-${viewSeq}`);
+    while (existingViewIds.has(vid)) {
+      viewSeq++;
+      vid = deterministicUuid(`sim-view-${viewSeq}`);
+    }
+    existingViewIds.add(vid);
+    viewSeq++;
+    return vid;
+  };
 
   if (viewsNeeded > 0) {
+    // Also fetch actual DB view counts per job so we only top up jobs whose view_count < appCnt * 3
+    const existingViewCountRows = await db.all<{ job_id: string; cnt: number }>('SELECT job_id, COUNT(*) AS cnt FROM dbo.job_views GROUP BY job_id');
+    const existingViewByJob = new Map(existingViewCountRows.map((r) => [r.job_id, Number(r.cnt)]));
+
     // Phase 8a: Guarantee every job with K applications has >= max(6, K*3) realistic views
     for (const job of eligibleJobs) {
       if (viewRows.length >= viewsNeeded) break;
       const appCnt = existingAppCountByJob.get(job.id) || 0;
       const minViews = Math.max(appCnt * 3, job.isVipCompany ? 18 : 6);
+      const alreadyViews = existingViewByJob.get(job.id) || 0;
+      const neededForJob = Math.max(0, minViews - alreadyViews);
+      if (neededForJob === 0) continue;
+
       const jobDeadlineEnd = job.deadline ? new Date(`${job.deadline}T23:59:59Z`) : now;
       const endBound = new Date(Math.min(now.getTime(), jobDeadlineEnd.getTime()));
       const startBound = new Date(Math.min(endBound.getTime() - 60000, job.created_at.getTime()));
 
-      for (let v = 0; v < minViews && viewRows.length < viewsNeeded; v++) {
+      for (let v = 0; v < neededForJob && viewRows.length < viewsNeeded; v++) {
         const idx = viewRows.length + 1;
-        const viewedAt = randomDateInRange(startBound, endBound, rng, 1.35);
+        const viewedAt = randomDateInRange(startBound, endBound, rng, 1.15);
         const candId = rng() < 0.65 ? candidatePool[Math.floor(rng() * candidatePool.length)].id : null;
         const source = ['web', 'web', 'web', 'search', 'mobile'][idx % 5];
         viewRows.push([
-          deterministicUuid(`sim-view-${existingViewCount + idx}`),
+          nextViewId(),
           job.id,
           candId,
           `sess_${(idx % 12000).toString(36)}`,
@@ -847,11 +913,11 @@ export async function seedScaleData(): Promise<void> {
       const jobDeadlineEnd = job.deadline ? new Date(`${job.deadline}T23:59:59Z`) : now;
       const endBound = new Date(Math.min(now.getTime(), jobDeadlineEnd.getTime()));
       const startBound = new Date(Math.min(endBound.getTime() - 60000, job.created_at.getTime()));
-      const viewedAt = randomDateInRange(startBound, endBound, rng, 1.45);
+      const viewedAt = randomDateInRange(startBound, endBound, rng, 1.2);
       const candId = rng() < 0.6 ? candidatePool[Math.floor(rng() * candidatePool.length)].id : null;
       const source = ['web', 'web', 'web', 'search', 'mobile'][idx % 5];
       viewRows.push([
-        deterministicUuid(`sim-view-${existingViewCount + idx}`),
+        nextViewId(),
         job.id,
         candId,
         `sess_${(idx % 15000).toString(36)}`,
@@ -873,9 +939,12 @@ export async function seedScaleData(): Promise<void> {
   // ------------------------------------------------------------------
   // 9. NOTIFICATIONS (Target: 12,500)
   // ------------------------------------------------------------------
-  const existingNotifCount = Number(baseline.notifications || 0);
+  const existingNotifRows = await db.all<{ id: string }>('SELECT id FROM dbo.notifications');
+  const existingNotifIds = new Set(existingNotifRows.map((n) => n.id));
+  const existingNotifCount = existingNotifRows.length;
   const notifsNeeded = Math.max(0, TARGETS.notifications - existingNotifCount);
   const notifRows: any[][] = [];
+  let notifSeq = 1;
 
   if (notifsNeeded > 0 && sampleAppsForNotifications.length === 0) {
     const dbApps = await db.all<any>(
@@ -901,7 +970,13 @@ export async function seedScaleData(): Promise<void> {
   }
 
   for (let i = 1; i <= notifsNeeded; i++) {
-    const id = deterministicUuid(`sim-notif-${existingNotifCount + i}`);
+    let id = deterministicUuid(`sim-notif-${notifSeq}`);
+    while (existingNotifIds.has(id)) {
+      notifSeq++;
+      id = deterministicUuid(`sim-notif-${notifSeq}`);
+    }
+    existingNotifIds.add(id);
+    notifSeq++;
     const refApp = sampleAppsForNotifications.length > 0 ? sampleAppsForNotifications[i % sampleAppsForNotifications.length] : null;
     let userId: string;
     let type: string;
