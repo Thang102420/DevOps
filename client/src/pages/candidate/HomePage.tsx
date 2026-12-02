@@ -216,7 +216,7 @@ const HomePage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-          {categories.map((cat) => (
+          {categories.slice(0, 12).map((cat) => (
             <Link
               key={cat.id}
               to={`/jobs?category_id=${cat.id}`}

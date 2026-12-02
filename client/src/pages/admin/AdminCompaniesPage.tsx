@@ -16,6 +16,7 @@ import { adminService } from '@/services/adminService';
 import Spinner from '@/components/common/Spinner';
 import EmptyState from '@/components/common/EmptyState';
 import PremiumBadge from '@/components/common/PremiumBadge';
+import Pagination from '@/components/common/Pagination';
 import toast from 'react-hot-toast';
 
 const AdminCompaniesPage: React.FC = () => {
@@ -23,12 +24,26 @@ const AdminCompaniesPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [tierFilter, setTierFilter] = useState<'all' | 'vip' | 'free'>('all');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCompanies, setTotalCompanies] = useState(0);
+  const [vipCount, setVipCount] = useState(0);
 
-  const fetchCompanies = async () => {
+  const fetchCompanies = async (targetPage = page, keyword = search, tier = tierFilter) => {
     try {
       setLoading(true);
-      const res = await companyService.getCompanies({ page: 1, limit: 100 });
+      const res = await companyService.getCompanies({
+        page: targetPage,
+        limit: 12,
+        search: keyword.trim() || undefined,
+        tier: tier !== 'all' ? tier : undefined,
+      });
       setCompanies(res.data || []);
+      setVipCount(res.vipCount ?? 0);
+      if (res.pagination) {
+        setTotalPages(res.pagination.totalPages || 1);
+        setTotalCompanies(res.pagination.total || 0);
+      }
     } catch (err) {
       console.error('Failed to load companies', err);
       toast.error('Không thể tải danh sách doanh nghiệp.');
@@ -38,8 +53,11 @@ const AdminCompaniesPage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchCompanies();
-  }, []);
+    const timer = window.setTimeout(() => {
+      fetchCompanies(page, search, tierFilter);
+    }, search ? 300 : 0);
+    return () => window.clearTimeout(timer);
+  }, [page, search, tierFilter]);
 
   const handleTogglePremium = async (comp: Company) => {
     const nextState = !Boolean(comp.is_premium);
@@ -50,27 +68,11 @@ const AdminCompaniesPage: React.FC = () => {
           ? `Đã kích hoạt VIP cho ${comp.company_name}`
           : `Đã hủy trạng thái VIP của ${comp.company_name}`
       );
-      fetchCompanies();
+      fetchCompanies(page, search, tierFilter);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Không thể cập nhật trạng thái VIP.');
     }
   };
-
-  const filtered = companies.filter((comp) => {
-    const q = search.trim().toLowerCase();
-    const matchSearch =
-      !q ||
-      comp.company_name.toLowerCase().includes(q) ||
-      (comp.industry || '').toLowerCase().includes(q) ||
-      (comp.location || '').toLowerCase().includes(q);
-    const matchTier =
-      tierFilter === 'all' ||
-      (tierFilter === 'vip' && Boolean(comp.is_premium)) ||
-      (tierFilter === 'free' && !Boolean(comp.is_premium));
-    return matchSearch && matchTier;
-  });
-
-  const vipCount = companies.filter((c) => Boolean(c.is_premium)).length;
 
   return (
     <div className="space-y-6">
@@ -81,7 +83,7 @@ const AdminCompaniesPage: React.FC = () => {
             Doanh nghiệp đã đăng ký
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 mt-1">
-            Danh sách toàn bộ doanh nghiệp ({companies.length} doanh nghiệp • {vipCount} đối tác VIP) đang hoạt động trên hệ thống.
+            Hiển thị {totalCompanies.toLocaleString('vi-VN')} doanh nghiệp phù hợp • {vipCount.toLocaleString('vi-VN')} đối tác VIP toàn hệ thống.
           </p>
         </div>
 
@@ -106,7 +108,10 @@ const AdminCompaniesPage: React.FC = () => {
             type="text"
             placeholder="Tìm tên doanh nghiệp, ngành nghề hoặc địa điểm..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             className="w-full pl-10 pr-3.5 py-2 text-xs bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
           />
         </div>
@@ -116,7 +121,10 @@ const AdminCompaniesPage: React.FC = () => {
           name="tier"
           aria-label="Lọc theo gói tài khoản"
           value={tierFilter}
-          onChange={(e) => setTierFilter(e.target.value as 'all' | 'vip' | 'free')}
+          onChange={(e) => {
+            setTierFilter(e.target.value as 'all' | 'vip' | 'free');
+            setPage(1);
+          }}
           className="sm:w-48 px-3 py-2 text-xs bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
         >
           <option value="all">Tất cả gói tài khoản</option>
@@ -130,7 +138,7 @@ const AdminCompaniesPage: React.FC = () => {
         <div className="flex justify-center py-20">
           <Spinner size="lg" />
         </div>
-      ) : filtered.length === 0 ? (
+      ) : companies.length === 0 ? (
         <EmptyState
           icon={Building2}
           title="Không tìm thấy doanh nghiệp nào"
@@ -150,7 +158,7 @@ const AdminCompaniesPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800 text-xs">
-                {filtered.map((comp) => (
+                {companies.map((comp) => (
                   <tr
                     key={comp.id}
                     className="hover:bg-gray-50/60 dark:hover:bg-gray-800/40 transition-colors"
@@ -256,6 +264,15 @@ const AdminCompaniesPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+
+          {totalPages > 1 && (
+            <div className="p-4 border-t border-gray-100 dark:border-gray-800 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs">
+              <span className="text-gray-500">
+                Trang {page} / {totalPages} • Tổng {totalCompanies.toLocaleString('vi-VN')} doanh nghiệp
+              </span>
+              <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} />
+            </div>
+          )}
         </div>
       )}
     </div>

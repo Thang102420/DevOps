@@ -23,7 +23,15 @@ export const CompanyModel = {
   },
 
   async findByUserId(userId: string): Promise<ICompany | undefined> {
-    return db.get<ICompany>('SELECT * FROM companies WHERE user_id = ?', [userId]);
+    const direct = await db.get<ICompany>('SELECT * FROM companies WHERE user_id = ?', [userId]);
+    if (direct) return direct;
+    return db.get<ICompany>(
+      `SELECT TOP 1 c.*
+       FROM dbo.profiles p
+       INNER JOIN dbo.companies c ON p.employer_company_id = c.id
+       WHERE p.user_id = ?`,
+      [userId]
+    );
   },
 
   async create(data: { user_id: string; company_name: string; industry?: string; location?: string }): Promise<ICompany> {
@@ -61,28 +69,38 @@ export const CompanyModel = {
     await db.run('UPDATE companies SET logo = ? WHERE user_id = ?', [logoUrl, userId]);
   },
 
-  async findAll(params: { page: number; limit: number; search?: string }): Promise<{ companies: ICompany[]; total: number }> {
-    const { page, limit, search } = params;
+  async findAll(params: { page: number; limit: number; search?: string; tier?: string }): Promise<{ companies: ICompany[]; total: number; vipCount: number }> {
+    const { page, limit, search, tier } = params;
     const offset = (page - 1) * limit;
 
-    let whereClause = '';
+    let whereClause = 'WHERE 1=1';
     const queryParams: any[] = [];
 
     if (search) {
-      whereClause = 'WHERE c.company_name LIKE ? OR c.industry LIKE ? OR c.location LIKE ?';
+      whereClause += ' AND (c.company_name LIKE ? OR c.industry LIKE ? OR c.location LIKE ?)';
       queryParams.push(`%${search}%`, `%${search}%`, `%${search}%`);
     }
 
-    const countRow = await db.get<{ total: number }>(
-      `SELECT COUNT(*) as total FROM companies c ${whereClause}`,
-      queryParams
-    );
+    if (tier === 'vip') {
+      whereClause += ' AND c.is_premium = 1';
+    } else if (tier === 'free') {
+      whereClause += ' AND ISNULL(c.is_premium, 0) = 0';
+    }
+
+    const [countRow, vipRow] = await Promise.all([
+      db.get<{ total: number }>(
+        `SELECT COUNT(*) as total FROM companies c ${whereClause}`,
+        queryParams
+      ),
+      db.get<{ vipCount: number }>('SELECT COUNT(*) AS vipCount FROM dbo.companies WHERE is_premium = 1'),
+    ]);
     const total = countRow?.total || 0;
+    const vipCount = Number(vipRow?.vipCount || 0);
 
     const companies = await db.all<ICompany>(
       `
       SELECT c.*,
-             (SELECT COUNT(*) FROM jobs j WHERE j.company_id = c.id AND j.status = 'approved') as job_count
+             (SELECT COUNT(*) FROM jobs j WHERE j.company_id = c.id AND j.status = 'approved' AND (j.deadline IS NULL OR j.deadline = '' OR j.deadline >= CONVERT(VARCHAR(10), GETDATE(), 120))) as job_count
       FROM companies c
       ${whereClause}
       ORDER BY c.is_premium DESC, job_count DESC, c.created_at DESC
@@ -91,7 +109,7 @@ export const CompanyModel = {
       [...queryParams, offset, limit]
     );
 
-    return { companies, total };
+    return { companies, total, vipCount };
   },
 
   async count(): Promise<number> {

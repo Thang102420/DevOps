@@ -38,6 +38,9 @@ const ProfilePage: React.FC = () => {
   const [newSkill, setNewSkill] = useState('');
   const [experience, setExperience] = useState<ExperienceItem[]>([]);
   const [cvUrl, setCvUrl] = useState('');
+  const [education, setEducation] = useState('');
+  const [major, setMajor] = useState('');
+  const [expectedSalary, setExpectedSalary] = useState('');
 
   const [saving, setSaving] = useState(false);
   const [uploadingCV, setUploadingCV] = useState(false);
@@ -64,6 +67,9 @@ const ProfilePage: React.FC = () => {
       setSkills(parseJsonList<string>(profile.skills));
       setExperience(parseJsonList<{ company: string; position: string; from: string; to: string; description: string }>(profile.experience));
       setCvUrl(profile.cv_url || '');
+      setEducation(profile.education || '');
+      setMajor(profile.major || '');
+      setExpectedSalary(profile.expected_salary ? String(profile.expected_salary) : '');
     }
   }, [profile]);
 
@@ -138,6 +144,9 @@ const ProfilePage: React.FC = () => {
         bio,
         skills,
         experience,
+        education,
+        major,
+        expected_salary: expectedSalary ? Number(expectedSalary) : undefined,
       });
       updateProfile(res.profile);
       toast.success('Lưu thông tin hồ sơ thành công!');
@@ -224,6 +233,51 @@ const ProfilePage: React.FC = () => {
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 placeholder="Hà Nội, Việt Nam"
+                className="w-full px-3.5 py-2.5 text-sm bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="profile-education" className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
+                Trình độ học vấn
+              </label>
+              <input
+                id="profile-education"
+                name="education"
+                type="text"
+                value={education}
+                onChange={(e) => setEducation(e.target.value)}
+                placeholder="Cử nhân / Kỹ sư CNTT"
+                className="w-full px-3.5 py-2.5 text-sm bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="profile-major" className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
+                Chuyên ngành
+              </label>
+              <input
+                id="profile-major"
+                name="major"
+                type="text"
+                value={major}
+                onChange={(e) => setMajor(e.target.value)}
+                placeholder="Khoa học máy tính"
+                className="w-full px-3.5 py-2.5 text-sm bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="profile-expected-salary" className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 uppercase tracking-wider">
+                Mức lương mong muốn (VNĐ / tháng)
+              </label>
+              <input
+                id="profile-expected-salary"
+                name="expected_salary"
+                type="number"
+                value={expectedSalary}
+                onChange={(e) => setExpectedSalary(e.target.value)}
+                placeholder="20000000"
                 className="w-full px-3.5 py-2.5 text-sm bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
               />
             </div>

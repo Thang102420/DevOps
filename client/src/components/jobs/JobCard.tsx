@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { MapPin, Banknote, Clock, Building2, Briefcase, Crown } from 'lucide-react';
+import { MapPin, Banknote, Clock, Building2, Briefcase, Crown, Eye } from 'lucide-react';
 import { Job } from '@/types';
 import PremiumBadge from '@/components/common/PremiumBadge';
 
@@ -112,6 +112,13 @@ const JobCard: React.FC<JobCardProps> = ({ job }) => {
             {job.level && (
               <span className="inline-flex items-center text-xs text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 px-2.5 py-1 rounded-lg font-medium whitespace-nowrap">
                 {levelLabels[job.level] || job.level}
+              </span>
+            )}
+
+            {typeof job.views_count === 'number' && (
+              <span className="inline-flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                <Eye className="w-3.5 h-3.5 flex-shrink-0" />
+                {job.views_count.toLocaleString('vi-VN')}
               </span>
             )}
 

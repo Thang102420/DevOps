@@ -1,23 +1,26 @@
 import { Request, Response } from 'express';
 import { AuthRequest } from '../middlewares/auth';
 import { CompanyModel } from '../models/Company';
+import { AnalyticsModel } from '../models/Analytics';
 
 export const companyController = {
   async getCompanies(req: Request, res: Response): Promise<void> {
     try {
-      const page = parseInt(req.query.page as string) || 1;
-      const limit = parseInt(req.query.limit as string) || 10;
+      const page = Math.max(1, parseInt(req.query.page as string) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 10));
       const search = req.query.search as string;
+      const tier = req.query.tier as string;
 
-      const { companies, total } = await CompanyModel.findAll({ page, limit, search });
+      const { companies, total, vipCount } = await CompanyModel.findAll({ page, limit, search, tier });
 
       res.json({
         data: companies,
+        vipCount,
         pagination: {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit),
+          totalPages: Math.max(1, Math.ceil(total / limit)),
         },
       });
     } catch (error: any) {
@@ -119,6 +122,29 @@ export const companyController = {
       });
     } catch (error: any) {
       console.error('Get premium status error:', error);
+      res.status(500).json({ message: 'Lỗi máy chủ nội bộ.' });
+    }
+  },
+
+  async getEmployerDashboard(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const userId = req.user!.id;
+      const company = await CompanyModel.findByUserId(userId);
+
+      if (!company) {
+        res.status(404).json({ message: 'Không tìm thấy công ty.' });
+        return;
+      }
+
+      const dashboard = await AnalyticsModel.getEmployerDashboard(company.id, {
+        period: req.query.period as string,
+        year: req.query.year as string,
+        month: req.query.month as string,
+      });
+
+      res.json(dashboard);
+    } catch (error: any) {
+      console.error('Employer dashboard error:', error);
       res.status(500).json({ message: 'Lỗi máy chủ nội bộ.' });
     }
   },

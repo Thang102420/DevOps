@@ -5,7 +5,6 @@ import { CategoryModel } from '../models/Category';
 export const categoryController = {
   async getCategories(_req: Request, res: Response): Promise<void> {
     try {
-      await CategoryModel.updateAllJobCounts();
       const updatedCategories = await CategoryModel.findAll();
 
       res.json({ data: updatedCategories });

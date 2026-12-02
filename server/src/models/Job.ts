@@ -128,8 +128,11 @@ export const JobModel = {
     if (status) {
       whereClause += ' AND j.status = ?';
       queryParams.push(status);
+      if (status === 'approved') {
+        whereClause += " AND (j.deadline IS NULL OR j.deadline = '' OR j.deadline >= CONVERT(VARCHAR(10), GETDATE(), 120))";
+      }
     } else {
-      whereClause += " AND j.status = 'approved'";
+      whereClause += " AND j.status = 'approved' AND (j.deadline IS NULL OR j.deadline = '' OR j.deadline >= CONVERT(VARCHAR(10), GETDATE(), 120))";
     }
 
     if (company_id) {
@@ -212,57 +215,142 @@ export const JobModel = {
       LEFT JOIN companies c ON j.company_id = c.id
       LEFT JOIN categories cat ON j.category_id = cat.id
       WHERE j.status = 'approved'
-      ORDER BY c.is_premium DESC, j.created_at DESC
+        AND (j.deadline IS NULL OR j.deadline = '' OR j.deadline >= CONVERT(VARCHAR(10), GETDATE(), 120))
+      ORDER BY c.is_premium DESC, j.views_count DESC, j.created_at DESC
       OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY
       `,
       [limit]
     );
   },
 
-  async findByCompanyId(companyId: string, page: number = 1, limit: number = 20): Promise<{ jobs: any[]; total: number }> {
+  async findByCompanyId(
+    companyId: string,
+    page: number = 1,
+    limit: number = 20,
+    search?: string,
+    status?: string
+  ): Promise<{ jobs: any[]; total: number; statusCounts: Record<string, number> }> {
     const offset = (page - 1) * limit;
+    let whereClause = 'WHERE j.company_id = ?';
+    const params: any[] = [companyId];
 
-    const countRow = await db.get<{ total: number }>('SELECT COUNT(*) as total FROM jobs WHERE company_id = ?', [companyId]);
-    const total = countRow?.total || 0;
+    if (search) {
+      whereClause += ' AND (j.title LIKE ? OR j.location LIKE ?)';
+      params.push(`%${search}%`, `%${search}%`);
+    }
+    if (status) {
+      if (status === 'expired') {
+        whereClause += " AND (j.status = 'expired' OR (j.status = 'approved' AND j.deadline IS NOT NULL AND j.deadline <> '' AND j.deadline < CONVERT(VARCHAR(10), GETDATE(), 120)))";
+      } else {
+        whereClause += ' AND j.status = ?';
+        params.push(status);
+      }
+    }
 
-    const jobs = await db.all(
-      `
-      SELECT j.*, cat.name as category_name, cat.slug as category_slug,
-        (SELECT COUNT(*) FROM applications WHERE job_id = j.id) as application_count
-      FROM jobs j
-      LEFT JOIN categories cat ON j.category_id = cat.id
-      WHERE j.company_id = ?
-      ORDER BY j.created_at DESC
-      OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
-      `,
-      [companyId, offset, limit]
-    );
+    const [countRow, summaryRow, jobs] = await Promise.all([
+      db.get<{ total: number }>(`SELECT COUNT(*) as total FROM jobs j ${whereClause}`, params),
+      db.get<any>(
+        `SELECT
+           COUNT(*) AS allCount,
+           SUM(CASE WHEN status = 'approved' AND (deadline IS NULL OR deadline = '' OR deadline >= CONVERT(VARCHAR(10), GETDATE(), 120)) THEN 1 ELSE 0 END) AS approved,
+           SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
+           SUM(CASE WHEN status = 'hidden' THEN 1 ELSE 0 END) AS hidden,
+           SUM(CASE WHEN status = 'expired' OR (status = 'approved' AND deadline IS NOT NULL AND deadline <> '' AND deadline < CONVERT(VARCHAR(10), GETDATE(), 120)) THEN 1 ELSE 0 END) AS expired
+         FROM dbo.jobs WHERE company_id = ?`,
+        [companyId]
+      ),
+      db.all(
+        `
+        SELECT j.*, cat.name as category_name, cat.slug as category_slug,
+          (SELECT COUNT(*) FROM applications WHERE job_id = j.id) as application_count
+        FROM jobs j
+        LEFT JOIN categories cat ON j.category_id = cat.id
+        ${whereClause}
+        ORDER BY j.created_at DESC
+        OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+        `,
+        [...params, offset, limit]
+      ),
+    ]);
 
-    return { jobs, total };
+    return {
+      jobs,
+      total: countRow?.total || 0,
+      statusCounts: {
+        all: Number(summaryRow?.allCount || 0),
+        approved: Number(summaryRow?.approved || 0),
+        pending: Number(summaryRow?.pending || 0),
+        hidden: Number(summaryRow?.hidden || 0),
+        expired: Number(summaryRow?.expired || 0),
+      },
+    };
   },
 
-  async findAllForAdmin(page: number = 1, limit: number = 20): Promise<{ jobs: any[]; total: number }> {
+  async findAllForAdmin(
+    page: number = 1,
+    limit: number = 20,
+    search?: string,
+    status?: string
+  ): Promise<{ jobs: any[]; total: number; statusCounts: Record<string, number> }> {
     const offset = (page - 1) * limit;
+    let whereClause = 'WHERE 1=1';
+    const params: any[] = [];
 
-    const countRow = await db.get<{ total: number }>('SELECT COUNT(*) as total FROM jobs');
-    const total = countRow?.total || 0;
+    if (search) {
+      whereClause += ' AND (j.title LIKE ? OR c.company_name LIKE ? OR j.location LIKE ?)';
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    }
+    if (status) {
+      if (status === 'expired') {
+        whereClause += " AND (j.status = 'expired' OR (j.status = 'approved' AND j.deadline IS NOT NULL AND j.deadline <> '' AND j.deadline < CONVERT(VARCHAR(10), GETDATE(), 120)))";
+      } else {
+        whereClause += ' AND j.status = ?';
+        params.push(status);
+      }
+    }
 
-    const jobs = await db.all(
-      `
-      SELECT j.*, c.company_name, c.logo as company_logo,
-             c.is_premium as company_is_premium, c.premium_plan as company_premium_plan,
-             cat.name as category_name, cat.slug as category_slug,
-        (SELECT COUNT(*) FROM applications WHERE job_id = j.id) as application_count
-      FROM jobs j
-      LEFT JOIN companies c ON j.company_id = c.id
-      LEFT JOIN categories cat ON j.category_id = cat.id
-      ORDER BY j.created_at DESC
-      OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
-      `,
-      [offset, limit]
-    );
+    const [countRow, summaryRow, jobs] = await Promise.all([
+      db.get<{ total: number }>(
+        `SELECT COUNT(*) as total FROM jobs j LEFT JOIN companies c ON j.company_id = c.id ${whereClause}`,
+        params
+      ),
+      db.get<any>(
+        `SELECT
+           COUNT(*) AS allCount,
+           SUM(CASE WHEN status = 'approved' AND (deadline IS NULL OR deadline = '' OR deadline >= CONVERT(VARCHAR(10), GETDATE(), 120)) THEN 1 ELSE 0 END) AS approved,
+           SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
+           SUM(CASE WHEN status = 'hidden' THEN 1 ELSE 0 END) AS hidden,
+           SUM(CASE WHEN status = 'expired' OR (status = 'approved' AND deadline IS NOT NULL AND deadline <> '' AND deadline < CONVERT(VARCHAR(10), GETDATE(), 120)) THEN 1 ELSE 0 END) AS expired
+         FROM dbo.jobs`
+      ),
+      db.all(
+        `
+        SELECT j.*, c.company_name, c.logo as company_logo,
+               c.is_premium as company_is_premium, c.premium_plan as company_premium_plan,
+               cat.name as category_name, cat.slug as category_slug,
+          (SELECT COUNT(*) FROM applications WHERE job_id = j.id) as application_count
+        FROM jobs j
+        LEFT JOIN companies c ON j.company_id = c.id
+        LEFT JOIN categories cat ON j.category_id = cat.id
+        ${whereClause}
+        ORDER BY j.created_at DESC
+        OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+        `,
+        [...params, offset, limit]
+      ),
+    ]);
 
-    return { jobs, total };
+    return {
+      jobs,
+      total: countRow?.total || 0,
+      statusCounts: {
+        all: Number(summaryRow?.allCount || 0),
+        approved: Number(summaryRow?.approved || 0),
+        pending: Number(summaryRow?.pending || 0),
+        hidden: Number(summaryRow?.hidden || 0),
+        expired: Number(summaryRow?.expired || 0),
+      },
+    };
   },
 
   async findPending(page: number = 1, limit: number = 20, search?: string): Promise<{ jobs: any[]; total: number }> {

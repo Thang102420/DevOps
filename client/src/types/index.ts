@@ -32,6 +32,9 @@ export interface Profile {
   skills: string[];
   experience: { company: string; position: string; from: string; to: string; description: string }[];
   location: string;
+  education?: string;
+  major?: string;
+  expected_salary?: number;
 }
 
 export interface Company {
@@ -73,6 +76,8 @@ export interface Job {
   level: JobLevel;
   status: JobStatus;
   deadline: string;
+  views_count?: number;
+  skills?: string | string[];
   created_at: string;
   updated_at: string;
   company?: Company;
@@ -129,21 +134,48 @@ export interface PaginatedResponse<T> {
 }
 
 export interface DashboardStats {
+  totalUsers?: number;
   totalJobs: number;
+  approvedJobs?: number;
+  pendingJobs?: number;
+  expiredJobs?: number;
   totalApplications: number;
   totalCandidates: number;
   totalEmployers: number;
-  recentApplications: Application[];
-  jobsByStatus: { status: string; count: number }[];
+  totalCompanies?: number;
+  totalResumes?: number;
+  totalSavedJobs?: number;
+  totalNotifications?: number;
+  totalVisits?: number;
+  newUsersThisMonth?: number;
+  newUsersLastMonth?: number;
+  userGrowthRate?: number;
+  newJobsThisMonth?: number;
+  newJobsLastMonth?: number;
+  jobGrowthRate?: number;
+  newApplicationsThisMonth?: number;
+  newApplicationsLastMonth?: number;
+  applicationGrowthRate?: number;
+  activitySeries?: { month: string; users: number; jobs: number; applications: number; views: number }[];
+  recentApplications?: Application[];
+  jobsByStatus?: { status: string; count: number }[];
 }
 
 export interface AdminAnalytics {
+  period?: string;
+  unifiedTimeline?: { label: string; candidates: number; employers: number; users: number; jobs: number; applications: number; views: number }[];
+  candidatesTimeline?: { label: string; count: number }[];
+  employersTimeline?: { label: string; count: number }[];
+  jobsTimeline?: { label: string; count: number }[];
+  applicationsTimeline?: { label: string; count: number; views: number }[];
   monthlyJobs: { month: string; count: number }[];
   monthlyApplications: { month: string; count: number }[];
   monthlyUsers: { month: string; count: number }[];
-  jobsByCategory: { category?: string; name?: string; count: number }[];
+  jobsByCategory: { category?: string; name?: string; count: number; applications_count?: number }[];
   applicationsByStatus: { status: string; count: number }[];
-  topCompanies?: { company: string; jobs: number; applications: number }[];
+  topAppliedJobs?: { id: string; title: string; company_name: string; status: string; views_count: number; applications_count: number }[];
+  topRecruitingCompanies?: { id: string; company_name: string; industry: string; is_premium: number; jobs_count: number; applications_count: number; views_count: number }[];
+  summaryTotals?: { candidates: number; employers: number; jobs: number; applications: number; views: number };
 }
 
 export interface AuthResponse {

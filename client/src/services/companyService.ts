@@ -2,8 +2,8 @@ import api from './api';
 import { Company, PaginatedResponse } from '@/types';
 
 const companyService = {
-  getCompanies: async (params?: { page?: number; limit?: number; search?: string; keyword?: string }): Promise<PaginatedResponse<Company>> => {
-    const response = await api.get<PaginatedResponse<Company>>('/companies', { params });
+  getCompanies: async (params?: { page?: number; limit?: number; search?: string; keyword?: string; tier?: string }): Promise<PaginatedResponse<Company> & { vipCount?: number }> => {
+    const response = await api.get<PaginatedResponse<Company> & { vipCount?: number }>('/companies', { params });
     return response.data;
   },
 

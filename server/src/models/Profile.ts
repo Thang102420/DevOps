@@ -12,6 +12,9 @@ export interface IProfile {
   skills: string;
   experience: string;
   location: string;
+  education?: string;
+  major?: string;
+  expected_salary?: number;
 }
 
 export const ProfileModel = {
@@ -47,6 +50,9 @@ export const ProfileModel = {
       values.push(typeof data.experience === 'string' ? data.experience : JSON.stringify(data.experience));
     }
     if (data.location !== undefined) { fields.push('location = ?'); values.push(data.location); }
+    if (data.education !== undefined) { fields.push('education = ?'); values.push(data.education); }
+    if (data.major !== undefined) { fields.push('major = ?'); values.push(data.major); }
+    if (data.expected_salary !== undefined) { fields.push('expected_salary = ?'); values.push(data.expected_salary); }
 
     if (fields.length === 0) return this.findByUserId(userId);
 

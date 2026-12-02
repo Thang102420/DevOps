@@ -18,6 +18,9 @@ import CompaniesPage from '@/pages/candidate/CompaniesPage';
 import CompanyDetailPage from '@/pages/candidate/CompanyDetailPage';
 import ProfilePage from '@/pages/candidate/ProfilePage';
 import AppliedJobsPage from '@/pages/candidate/AppliedJobsPage';
+import CandidateDashboard from '@/pages/candidate/CandidateDashboard';
+import SavedJobsPage from '@/pages/candidate/SavedJobsPage';
+import NotificationsPage from '@/pages/common/NotificationsPage';
 import JobRecommendationsPage from '@/pages/candidate/JobRecommendationsPage';
 import CVAnalyzerPage from '@/pages/candidate/CVAnalyzerPage';
 import AIInterviewPage from '@/pages/candidate/AIInterviewPage';
@@ -188,6 +191,30 @@ const App: React.FC = () => {
           <Route path="/employer/register" element={<EmployerRegisterPage />} />
 
           {/* Protected Candidate routes */}
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute roles={['candidate']}>
+                <CandidateDashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/saved-jobs"
+            element={
+              <ProtectedRoute roles={['candidate']}>
+                <SavedJobsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/notifications"
+            element={
+              <ProtectedRoute>
+                <NotificationsPage />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/profile"
             element={

@@ -1,6 +1,7 @@
 import sql from 'mssql';
 import fs from 'fs';
 import path from 'path';
+import { applyExtendedSchema } from './schemaExtensions';
 
 export type SqlAuthMode = 'sql' | 'windows';
 
@@ -555,6 +556,9 @@ export async function initializeDatabase(): Promise<void> {
   } catch (err) {
     console.error('⚠️ Auto-bootstrap snapshot warning:', err);
   }
+
+  // Apply non-destructive additive tables, columns & performance indexes
+  await applyExtendedSchema(db);
 
   // Optional 2GB database expansion (disabled by default in production to protect AWS disk/RAM)
   if (process.env.AUTO_SEED_2GB === 'true' && process.env._SEEDING_2GB !== '1') {

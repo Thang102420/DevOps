@@ -610,7 +610,7 @@ export const EmployerPremiumPage: React.FC = () => {
       {/* Feature comparison highlights */}
       <div className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-3xl p-8 shadow-sm">
         <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-6 text-center">
-          Tại sao hơn 2,000+ doanh nghiệp lựa chọn Gói VIP?
+          Tại sao hàng trăm doanh nghiệp tin tưởng lựa chọn Gói VIP?
         </h3>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

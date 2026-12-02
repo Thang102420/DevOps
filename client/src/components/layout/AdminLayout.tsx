@@ -17,6 +17,7 @@ import {
   CreditCard
 } from 'lucide-react';
 import Sidebar, { SidebarItem } from './Sidebar';
+import NotificationBell from '@/components/common/NotificationBell';
 import useAuthStore from '@/store/authStore';
 import useThemeStore from '@/store/themeStore';
 
@@ -79,6 +80,8 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
               <span>Xem trang chính</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </Link>
+
+            <NotificationBell />
 
             <button
               type="button"

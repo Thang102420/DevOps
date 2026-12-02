@@ -13,6 +13,7 @@ import {
   Crown
 } from 'lucide-react';
 import Sidebar, { SidebarItem } from './Sidebar';
+import NotificationBell from '@/components/common/NotificationBell';
 import useAuthStore from '@/store/authStore';
 import useThemeStore from '@/store/themeStore';
 import PremiumBadge from '@/components/common/PremiumBadge';
@@ -84,6 +85,8 @@ const EmployerLayout: React.FC<EmployerLayoutProps> = ({ children }) => {
               <span>Xem trang việc làm</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </Link>
+
+            <NotificationBell />
 
             <button
               onClick={toggleTheme}

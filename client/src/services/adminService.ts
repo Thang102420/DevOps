@@ -37,8 +37,8 @@ const adminService = {
     return response.data;
   },
 
-  getAnalytics: async (): Promise<{ analytics: AdminAnalytics }> => {
-    const response = await api.get<{ analytics: AdminAnalytics }>('/admin/analytics');
+  getAnalytics: async (params?: { period?: string; year?: string; month?: string }): Promise<{ analytics: AdminAnalytics }> => {
+    const response = await api.get<{ analytics: AdminAnalytics }>('/admin/analytics', { params });
     return response.data;
   },
 };

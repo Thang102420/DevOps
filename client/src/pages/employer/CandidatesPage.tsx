@@ -71,14 +71,24 @@ const CandidatesPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
-  const pageSize = 10;
+  const pageSize = 15;
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalApps, setTotalApps] = useState(0);
+  const [statusCounts, setStatusCounts] = useState<Record<string, number>>({
+    all: 0,
+    received: 0,
+    reviewing: 0,
+    interview: 0,
+    accepted: 0,
+    rejected: 0,
+  });
   const [selectedApp, setSelectedApp] = useState<Application | null>(null);
 
   // Load jobs first
   useEffect(() => {
     const fetchJobs = async () => {
       try {
-        const res = await jobService.getMyJobs({ limit: 100 });
+        const res = await jobService.getMyJobs({ page: 1, limit: 100 });
         const list = res.data || [];
         setJobs(list);
         if (preselectedJobId) {
@@ -94,16 +104,24 @@ const CandidatesPage: React.FC = () => {
     fetchJobs();
   }, [preselectedJobId]);
 
-  // Load applications for selected job or all
-  const fetchApplications = async () => {
+  // Load applications for selected job or all with server-side pagination
+  const fetchApplications = async (targetPage = page, jobKey = selectedJobId, status = statusFilter, keyword = search) => {
     try {
       setLoading(true);
-      if (!selectedJobId || selectedJobId === 'all') {
-        const res = await applicationService.getCompanyApplications({ status: statusFilter || undefined, limit: 100 });
-        setApplications(res.data || []);
-      } else {
-        const res = await applicationService.getJobApplications(selectedJobId, { status: statusFilter || undefined, limit: 100 });
-        setApplications(res.data || []);
+      const res = await applicationService.getCompanyApplications({
+        page: targetPage,
+        limit: pageSize,
+        jobId: jobKey && jobKey !== 'all' ? jobKey : undefined,
+        status: status || undefined,
+        search: keyword.trim() || undefined,
+      });
+      setApplications(res.data || []);
+      if (res.statusCounts) {
+        setStatusCounts(res.statusCounts);
+      }
+      if (res.pagination) {
+        setTotalPages(res.pagination.totalPages || 1);
+        setTotalApps(res.pagination.total || 0);
       }
     } catch (err) {
       console.error('Failed to load applications', err);
@@ -113,36 +131,23 @@ const CandidatesPage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchApplications();
-  }, [selectedJobId]);
+    const timer = window.setTimeout(() => {
+      fetchApplications(page, selectedJobId, statusFilter, search);
+    }, search ? 300 : 0);
+    return () => window.clearTimeout(timer);
+  }, [page, selectedJobId, statusFilter, search]);
 
   const handleStatusChange = async (appId: string, newStatus: ApplicationStatus) => {
     try {
       await applicationService.updateApplicationStatus(appId, newStatus);
       toast.success('Đã cập nhật trạng thái hồ sơ ứng viên.');
-      fetchApplications();
+      fetchApplications(page, selectedJobId, statusFilter, search);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || err?.message || 'Không thể cập nhật trạng thái.');
     }
   };
 
   const selectedJob = jobs.find((j) => j.id === selectedJobId);
-
-  const filteredApps = applications.filter((app) => {
-    const matchStatus = !statusFilter || app.status === statusFilter;
-    const keyword = search.trim().toLowerCase();
-    if (!keyword) return matchStatus;
-
-    const name = getCandidateName(app).toLowerCase();
-    const email = getCandidateEmail(app).toLowerCase();
-    const skills = parseCandidateSkills(app.candidate_skills || app.candidate?.profile?.skills)
-      .join(' ')
-      .toLowerCase();
-    return matchStatus && (name.includes(keyword) || email.includes(keyword) || skills.includes(keyword));
-  });
-
-  const totalPages = Math.ceil(filteredApps.length / pageSize) || 1;
-  const paginatedApps = filteredApps.slice((page - 1) * pageSize, page * pageSize);
 
   return (
     <div className="space-y-6">
@@ -175,29 +180,35 @@ const CandidatesPage: React.FC = () => {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => setStatusFilter('')}
+            onClick={() => {
+              setStatusFilter('');
+              setPage(1);
+            }}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
               statusFilter === ''
                 ? 'bg-primary-600 text-white border-primary-600'
                 : 'bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-800 hover:border-primary-400'
             }`}
           >
-            Tất cả ({applications.length})
+            Tất cả ({(statusCounts.all || 0).toLocaleString('vi-VN')})
           </button>
           {statusOptions.map((opt) => {
-            const count = applications.filter((a) => a.status === opt.value).length;
+            const count = statusCounts[opt.value] || 0;
             return (
               <button
                 key={opt.value}
                 type="button"
-                onClick={() => setStatusFilter(opt.value)}
+                onClick={() => {
+                  setStatusFilter(opt.value);
+                  setPage(1);
+                }}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
                   statusFilter === opt.value
                     ? 'bg-primary-600 text-white border-primary-600'
                     : 'bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-800 hover:border-primary-400'
                 }`}
               >
-                {opt.label} ({count})
+                {opt.label} ({count.toLocaleString('vi-VN')})
               </button>
             );
           })}
@@ -212,7 +223,10 @@ const CandidatesPage: React.FC = () => {
           </label>
           <select
             value={selectedJobId}
-            onChange={(e) => setSelectedJobId(e.target.value)}
+            onChange={(e) => {
+              setSelectedJobId(e.target.value);
+              setPage(1);
+            }}
             disabled={jobs.length === 0}
             className="w-full px-3 py-2 text-xs bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white font-medium"
           >
@@ -241,7 +255,10 @@ const CandidatesPage: React.FC = () => {
               type="text"
               placeholder="Tên, email hoặc kỹ năng..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               className="w-full pl-9 pr-3 py-2 text-xs bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
             />
           </div>
@@ -253,7 +270,10 @@ const CandidatesPage: React.FC = () => {
           </label>
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
             className="w-full px-3 py-2 text-xs bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
           >
             <option value="">Tất cả trạng thái</option>
@@ -285,7 +305,7 @@ const CandidatesPage: React.FC = () => {
             </Link>
           }
         />
-      ) : filteredApps.length === 0 ? (
+      ) : applications.length === 0 ? (
         <EmptyState
           icon={Users}
           title="Chưa có ứng viên phù hợp cho vị trí này"
@@ -305,7 +325,7 @@ const CandidatesPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800 text-xs">
-                {paginatedApps.map((app) => {
+                {applications.map((app) => {
                   const skills = parseCandidateSkills(app.candidate_skills || app.candidate?.profile?.skills);
                   const email = getCandidateEmail(app);
                   const phone = getCandidatePhone(app);
@@ -397,7 +417,7 @@ const CandidatesPage: React.FC = () => {
           {totalPages > 1 && (
             <div className="p-4 border-t border-gray-100 dark:border-gray-800 flex justify-between items-center text-xs">
               <span className="text-gray-500">
-                Hiển thị {(page - 1) * pageSize + 1} - {Math.min(page * pageSize, filteredApps.length)} trong {filteredApps.length} hồ sơ
+                Hiển thị {(page - 1) * pageSize + 1} - {Math.min(page * pageSize, totalApps)} trong {totalApps.toLocaleString('vi-VN')} hồ sơ
               </span>
               <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} />
             </div>

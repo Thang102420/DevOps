@@ -1,8 +1,10 @@
 import { Request, Response } from 'express';
+import { v4 as uuidv4 } from 'uuid';
 import { AuthRequest } from '../middlewares/auth';
 import { JobModel } from '../models/Job';
 import { CompanyModel } from '../models/Company';
 import { CategoryModel } from '../models/Category';
+import { db } from '../config/database';
 
 export const jobController = {
   async getJobs(req: Request, res: Response): Promise<void> {
@@ -59,7 +61,15 @@ export const jobController = {
         return;
       }
 
-      res.json({ job });
+      // Increment view counter & log view event asynchronously without failing response
+      db.run('UPDATE dbo.jobs SET views_count = ISNULL(views_count, 0) + 1 WHERE id = ?', [id]).catch(() => {});
+      db.run(
+        `INSERT INTO dbo.job_views (id, job_id, user_id, session_key, source, is_simulated)
+         VALUES (?, ?, NULL, ?, 'web', 0)`,
+        [uuidv4(), id, String(req.ip || 'web').slice(0, 80)]
+      ).catch(() => {});
+
+      res.json({ job: { ...job, views_count: (Number(job.views_count) || 0) + 1 } });
     } catch (error: any) {
       console.error('Get job error:', error);
       res.status(500).json({ message: 'Lỗi máy chủ nội bộ.' });
@@ -266,18 +276,21 @@ export const jobController = {
     try {
       const userId = req.user!.id;
       const userRole = req.user!.role;
-      const page = parseInt(req.query.page as string) || 1;
-      const limit = parseInt(req.query.limit as string) || 20;
+      const page = Math.max(1, parseInt(req.query.page as string) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
+      const search = (req.query.search as string) || undefined;
+      const status = (req.query.status as string) || undefined;
 
       if (userRole === 'admin') {
-        const { jobs, total } = await JobModel.findAllForAdmin(page, limit);
+        const { jobs, total, statusCounts } = await JobModel.findAllForAdmin(page, limit, search, status);
         res.json({
           data: jobs,
+          statusCounts,
           pagination: {
             page,
             limit,
             total,
-            totalPages: Math.ceil(total / limit),
+            totalPages: Math.max(1, Math.ceil(total / limit)),
           },
         });
         return;
@@ -289,15 +302,16 @@ export const jobController = {
         return;
       }
 
-      const { jobs, total } = await JobModel.findByCompanyId(company.id, page, limit);
+      const { jobs, total, statusCounts } = await JobModel.findByCompanyId(company.id, page, limit, search, status);
 
       res.json({
         data: jobs,
+        statusCounts,
         pagination: {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit),
+          totalPages: Math.max(1, Math.ceil(total / limit)),
         },
       });
     } catch (error: any) {

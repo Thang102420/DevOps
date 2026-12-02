@@ -19,7 +19,18 @@ export const CategoryModel = {
   },
 
   async findAll(): Promise<ICategory[]> {
-    return db.all<ICategory>('SELECT * FROM categories ORDER BY name ASC');
+    return db.all<ICategory>(
+      `SELECT c.id, c.name, c.slug, c.icon, ISNULL(jagg.cnt, 0) AS job_count
+       FROM dbo.categories c
+       LEFT JOIN (
+         SELECT category_id, COUNT(*) AS cnt
+         FROM dbo.jobs
+         WHERE status = 'approved'
+           AND (deadline IS NULL OR deadline = '' OR deadline >= CONVERT(VARCHAR(10), GETDATE(), 120))
+         GROUP BY category_id
+       ) jagg ON jagg.category_id = c.id
+       ORDER BY job_count DESC, c.name ASC`
+    );
   },
 
   async create(data: { name: string; slug: string; icon?: string }): Promise<ICategory> {
@@ -64,10 +75,15 @@ export const CategoryModel = {
   async updateAllJobCounts(): Promise<void> {
     await db.exec(`
       UPDATE c
-      SET c.job_count = (
-        SELECT COUNT(*) FROM dbo.jobs j WHERE j.category_id = c.id AND j.status = 'approved'
-      )
-      FROM dbo.categories c;
+      SET c.job_count = ISNULL(jagg.cnt, 0)
+      FROM dbo.categories c
+      LEFT JOIN (
+        SELECT category_id, COUNT(*) AS cnt
+        FROM dbo.jobs
+        WHERE status = 'approved'
+          AND (deadline IS NULL OR deadline = '' OR deadline >= CONVERT(VARCHAR(10), GETDATE(), 120))
+        GROUP BY category_id
+      ) jagg ON jagg.category_id = c.id;
     `);
   },
 };

@@ -29,7 +29,7 @@ export const profileController = {
   async updateProfile(req: AuthRequest, res: Response): Promise<void> {
     try {
       const userId = req.user!.id;
-      const { full_name, phone, bio, skills, experience, location } = req.body;
+      const { full_name, phone, bio, skills, experience, location, education, major, expected_salary } = req.body;
 
       const profile = await ProfileModel.findByUserId(userId);
       if (!profile) {
@@ -44,6 +44,11 @@ export const profileController = {
       if (skills !== undefined) updateData.skills = Array.isArray(skills) ? JSON.stringify(skills) : skills;
       if (experience !== undefined) updateData.experience = Array.isArray(experience) ? JSON.stringify(experience) : experience;
       if (location !== undefined) updateData.location = location;
+      if (education !== undefined) updateData.education = education;
+      if (major !== undefined) updateData.major = major;
+      if (expected_salary !== undefined) {
+        updateData.expected_salary = expected_salary === '' || expected_salary === null ? null : Number(expected_salary);
+      }
 
       const updated = await ProfileModel.update(userId, updateData);
 

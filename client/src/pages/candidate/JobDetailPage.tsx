@@ -14,11 +14,14 @@ import {
   ArrowLeft,
   ExternalLink,
   ShieldCheck,
-  Sparkles
+  Sparkles,
+  Bookmark,
+  Eye
 } from 'lucide-react';
 import { Job } from '@/types';
 import { jobService } from '@/services/jobService';
 import { applicationService } from '@/services/applicationService';
+import { savedJobService } from '@/services/savedJobService';
 import useAuthStore from '@/store/authStore';
 import { formatSalary, jobTypeLabels, levelLabels } from '@/components/jobs/JobCard';
 import Modal from '@/components/common/Modal';
@@ -41,6 +44,8 @@ const JobDetailPage: React.FC = () => {
   const [coverLetter, setCoverLetter] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [applied, setApplied] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [savingToggle, setSavingToggle] = useState(false);
 
   useEffect(() => {
     setUseProfileCV(Boolean(profile?.cv_url));
@@ -53,15 +58,21 @@ const JobDetailPage: React.FC = () => {
     const fetchJob = async () => {
       try {
         setLoading(true);
-        const [jobRes, appsRes] = await Promise.all([
+        const [jobRes, appsRes, savedRes] = await Promise.all([
           jobService.getJob(id),
           isAuthenticated && user?.role === 'candidate'
             ? applicationService.getMyApplications({ limit: 100 }).catch(() => ({ data: [] as any[] }))
             : Promise.resolve({ data: [] as any[] }),
+          isAuthenticated && user?.role === 'candidate'
+            ? savedJobService.getSavedIds().catch(() => ({ data: [] as string[] }))
+            : Promise.resolve({ data: [] as string[] }),
         ]);
         setJob(jobRes.job || jobRes.data || null);
         if ((appsRes.data || []).some((app) => app.job_id === id)) {
           setApplied(true);
+        }
+        if ((savedRes.data || []).includes(id)) {
+          setSaved(true);
         }
       } catch (err: any) {
         toast.error('Không tìm thấy thông tin công việc.');
@@ -83,6 +94,35 @@ const JobDetailPage: React.FC = () => {
       return;
     }
     setApplyModalOpen(true);
+  };
+
+  const handleToggleSave = async () => {
+    if (!job) return;
+    if (!isAuthenticated) {
+      toast('Vui lòng đăng nhập để lưu việc làm', { icon: '🔒' });
+      navigate('/login');
+      return;
+    }
+    if (user?.role !== 'candidate') {
+      toast.error('Chỉ tài khoản Ứng viên mới có thể lưu việc làm.');
+      return;
+    }
+    try {
+      setSavingToggle(true);
+      if (saved) {
+        await savedJobService.unsaveJob(job.id);
+        setSaved(false);
+        toast.success('Đã bỏ lưu việc làm.');
+      } else {
+        await savedJobService.saveJob(job.id);
+        setSaved(true);
+        toast.success('Đã lưu việc làm vào danh sách!');
+      }
+    } catch {
+      toast.error('Không thể cập nhật trạng thái lưu.');
+    } finally {
+      setSavingToggle(false);
+    }
   };
 
   const handleApplySubmit = async (e: React.FormEvent) => {
@@ -210,6 +250,11 @@ const JobDetailPage: React.FC = () => {
                   <Calendar className="w-3.5 h-3.5" />
                   Hạn nộp: {job.deadline ? new Date(job.deadline).toLocaleDateString('vi-VN') : 'Không giới hạn'}
                 </span>
+                <span className="text-gray-300 dark:text-gray-700">•</span>
+                <span className="text-xs text-gray-500 flex items-center gap-1">
+                  <Eye className="w-3.5 h-3.5" />
+                  {(job.views_count || 0).toLocaleString('vi-VN')} lượt xem
+                </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 mt-4">
@@ -255,21 +300,41 @@ const JobDetailPage: React.FC = () => {
             ) : (
               <button
                 onClick={handleOpenApplyModal}
-                className="w-full md:w-auto px-8 py-3.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold flex items-center justify-center gap-2 shadow-lg shadow-primary-500/25 transition-all"
+                disabled={job.status !== 'approved'}
+                className={`w-full md:w-auto px-8 py-3.5 rounded-xl font-semibold flex items-center justify-center gap-2 transition-all ${
+                  job.status !== 'approved'
+                    ? 'bg-gray-200 dark:bg-gray-800 text-gray-500 cursor-not-allowed'
+                    : 'bg-primary-600 hover:bg-primary-700 text-white shadow-lg shadow-primary-500/25'
+                }`}
               >
                 <Send className="w-4 h-4" />
-                <span>Ứng tuyển ngay</span>
+                <span>{job.status === 'expired' ? 'Đã hết hạn ứng tuyển' : job.status !== 'approved' ? 'Tạm ngừng tuyển' : 'Ứng tuyển ngay'}</span>
               </button>
             )}
 
             {(!isAuthenticated || user?.role === 'candidate') && (
-              <Link
-                to={`/ai/cv-analyzer?jobId=${job.id}`}
-                className="w-full md:w-auto px-4 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>AI So khớp CV với tin này</span>
-              </Link>
+              <>
+                <button
+                  type="button"
+                  onClick={handleToggleSave}
+                  disabled={savingToggle}
+                  className={`w-full md:w-auto px-4 py-2 rounded-xl border font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors ${
+                    saved
+                      ? 'border-primary-300 bg-primary-50 text-primary-700 dark:border-primary-700 dark:bg-primary-950/40 dark:text-primary-300'
+                      : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'
+                  }`}
+                >
+                  <Bookmark className={`w-3.5 h-3.5 ${saved ? 'fill-current' : ''}`} />
+                  <span>{saved ? 'Đã lưu việc làm' : 'Lưu việc làm'}</span>
+                </button>
+                <Link
+                  to={`/ai/cv-analyzer?jobId=${job.id}`}
+                  className="w-full md:w-auto px-4 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>AI So khớp CV với tin này</span>
+                </Link>
+              </>
             )}
           </div>
         </div>

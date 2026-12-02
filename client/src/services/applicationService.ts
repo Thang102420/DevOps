@@ -25,13 +25,13 @@ const applicationService = {
     return response.data;
   },
 
-  getJobApplications: async (jobId: string, params?: { page?: number; limit?: number; status?: string }): Promise<PaginatedResponse<Application>> => {
+  getJobApplications: async (jobId: string, params?: { page?: number; limit?: number; status?: string; search?: string }): Promise<PaginatedResponse<Application>> => {
     const response = await api.get<PaginatedResponse<Application>>(`/applications/job/${jobId}`, { params });
     return response.data;
   },
 
-  getCompanyApplications: async (params?: { page?: number; limit?: number; status?: string }): Promise<PaginatedResponse<Application>> => {
-    const response = await api.get<PaginatedResponse<Application>>('/applications/company-all', { params });
+  getCompanyApplications: async (params?: { page?: number; limit?: number; status?: string; search?: string; jobId?: string }): Promise<PaginatedResponse<Application> & { statusCounts?: Record<string, number> }> => {
+    const response = await api.get<PaginatedResponse<Application> & { statusCounts?: Record<string, number> }>('/applications/company-all', { params });
     return response.data;
   },
 

@@ -27,6 +27,9 @@ import applicationRoutes from './routes/applicationRoutes';
 import adminRoutes from './routes/adminRoutes';
 import aiRoutes from './routes/aiRoutes';
 import paymentRoutes from './routes/paymentRoutes';
+import savedJobRoutes from './routes/savedJobRoutes';
+import notificationRoutes from './routes/notificationRoutes';
+import candidateRoutes from './routes/candidateRoutes';
 import { errorHandler } from './middlewares/errorHandler';
 
 const app = express();
@@ -90,6 +93,9 @@ app.use('/api/applications', applicationRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/payments', paymentRoutes);
+app.use('/api/saved-jobs', savedJobRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/candidate', candidateRoutes);
 
 // Error Handler
 app.use(errorHandler);

@@ -18,9 +18,11 @@ import {
   BarChart3,
   FileCheck,
   Sparkles,
+  Bookmark,
 } from 'lucide-react';
 import useAuthStore from '@/store/authStore';
 import useThemeStore from '@/store/themeStore';
+import NotificationBell from '@/components/common/NotificationBell';
 
 const ROLE_META: Record<string, { label: string; badgeClass: string }> = {
   admin: {
@@ -72,8 +74,9 @@ const Header: React.FC = () => {
     { to: '/companies', label: 'Công ty' },
     ...(isAuthenticated && user?.role === 'candidate'
       ? [
+          { to: '/dashboard', label: 'Tổng quan' },
+          { to: '/saved-jobs', label: 'Việc đã lưu' },
           { to: '/applied-jobs', label: 'Việc đã nộp' },
-          { to: '/profile', label: 'Hồ sơ & CV' },
         ]
       : []),
     ...(!isAuthenticated ? [{ to: '/employer/register', label: 'Nhà tuyển dụng' }] : []),
@@ -203,6 +206,9 @@ const Header: React.FC = () => {
                 </Link>
               )}
 
+              {/* Notification Bell */}
+              {isAuthenticated && <NotificationBell />}
+
               {/* Theme Toggle */}
               <button
                 type="button"
@@ -261,12 +267,28 @@ const Header: React.FC = () => {
                       {user.role === 'candidate' && (
                         <>
                           <Link
+                            to="/dashboard"
+                            onClick={() => setDropdownOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                          >
+                            <LayoutDashboard className="w-4 h-4" />
+                            Dashboard ứng viên
+                          </Link>
+                          <Link
                             to="/profile"
                             onClick={() => setDropdownOpen(false)}
                             className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
                           >
                             <User className="w-4 h-4" />
                             Hồ sơ & CV của tôi
+                          </Link>
+                          <Link
+                            to="/saved-jobs"
+                            onClick={() => setDropdownOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                          >
+                            <Bookmark className="w-4 h-4" />
+                            Việc làm đã lưu
                           </Link>
                           <Link
                             to="/applied-jobs"
@@ -440,11 +462,25 @@ const Header: React.FC = () => {
                     {user.role === 'candidate' && (
                       <>
                         <Link
+                          to="/dashboard"
+                          className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
+                        >
+                          <LayoutDashboard className="w-4 h-4" />
+                          Dashboard ứng viên
+                        </Link>
+                        <Link
                           to="/profile"
                           className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
                         >
                           <User className="w-4 h-4" />
                           Hồ sơ & CV của tôi
+                        </Link>
+                        <Link
+                          to="/saved-jobs"
+                          className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
+                        >
+                          <Bookmark className="w-4 h-4" />
+                          Việc làm đã lưu
                         </Link>
                         <Link
                           to="/applied-jobs"

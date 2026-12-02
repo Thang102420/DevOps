@@ -5,42 +5,15 @@ import { JobModel } from '../models/Job';
 import { ApplicationModel } from '../models/Application';
 import { CompanyModel } from '../models/Company';
 import { CategoryModel } from '../models/Category';
+import { AnalyticsModel } from '../models/Analytics';
+import { NotificationModel } from '../models/Notification';
 
 export const adminController = {
   async getDashboard(_req: AuthRequest, res: Response): Promise<void> {
     try {
-      const [
-        totalUsers,
-        totalCandidates,
-        totalEmployers,
-        totalJobs,
-        approvedJobs,
-        pendingJobs,
-        totalApplications,
-        totalCompanies,
-      ] = await Promise.all([
-        UserModel.count(),
-        UserModel.countByRole('candidate'),
-        UserModel.countByRole('employer'),
-        JobModel.count(),
-        JobModel.count('approved'),
-        JobModel.count('pending'),
-        ApplicationModel.count(),
-        CompanyModel.count(),
-      ]);
+      const stats = await AnalyticsModel.getAdminDashboardSummary();
 
-      res.json({
-        stats: {
-          totalUsers,
-          totalCandidates,
-          totalEmployers,
-          totalJobs,
-          approvedJobs,
-          pendingJobs,
-          totalApplications,
-          totalCompanies,
-        },
-      });
+      res.json({ stats });
     } catch (error: any) {
       console.error('Dashboard error:', error);
       res.status(500).json({ message: 'Lỗi máy chủ nội bộ.' });
@@ -141,6 +114,17 @@ export const adminController = {
         await CategoryModel.updateJobCount(job.category_id);
       }
 
+      const comp = await CompanyModel.findById(job.company_id);
+      if (comp?.user_id) {
+        NotificationModel.create({
+          user_id: comp.user_id,
+          type: 'job_moderation',
+          title: `Tin "${job.title.slice(0, 60)}" đã được phê duyệt`,
+          message: 'Tin tuyển dụng của bạn đã được Admin kiểm duyệt và hiển thị công khai trên hệ thống.',
+          link: `/jobs/${job.id}`,
+        }).catch(() => {});
+      }
+
       res.json({ message: 'Duyệt việc làm thành công.' });
     } catch (error: any) {
       console.error('Approve job error:', error);
@@ -164,6 +148,17 @@ export const adminController = {
         await CategoryModel.updateJobCount(job.category_id);
       }
 
+      const comp = await CompanyModel.findById(job.company_id);
+      if (comp?.user_id) {
+        NotificationModel.create({
+          user_id: comp.user_id,
+          type: 'job_moderation',
+          title: `Tin "${job.title.slice(0, 60)}" chưa đạt kiểm duyệt`,
+          message: 'Vui lòng kiểm tra lại nội dung và tiêu chí tin tuyển dụng để gửi duyệt lại.',
+          link: '/employer/jobs',
+        }).catch(() => {});
+      }
+
       res.json({ message: 'Từ chối việc làm thành công.' });
     } catch (error: any) {
       console.error('Reject job error:', error);
@@ -171,33 +166,17 @@ export const adminController = {
     }
   },
 
-  async getAnalytics(_req: AuthRequest, res: Response): Promise<void> {
+  async getAnalytics(req: AuthRequest, res: Response): Promise<void> {
     try {
-      const [monthlyJobs, monthlyApplications, monthlyUsers, applicationsByStatus] = await Promise.all([
-        JobModel.getMonthlyStats(6),
-        ApplicationModel.getMonthlyStats(6),
-        UserModel.getMonthlyStats(6),
-        ApplicationModel.getStatusCounts(),
-      ]);
-
-      await CategoryModel.updateAllJobCounts();
-      const updatedCategories = await CategoryModel.findAll();
-
-      const jobsByCategory = updatedCategories.map((cat) => ({
-        name: cat.name,
-        category: cat.name,
-        count: cat.job_count,
-      }));
-
-      res.json({
-        analytics: {
-          monthlyJobs,
-          monthlyApplications,
-          monthlyUsers,
-          jobsByCategory,
-          applicationsByStatus,
-        },
+      const analytics = await AnalyticsModel.getAdminAnalytics({
+        period: req.query.period as string,
+        year: req.query.year as string,
+        month: req.query.month as string,
+        startDate: req.query.startDate as string,
+        endDate: req.query.endDate as string,
       });
+
+      res.json({ analytics });
     } catch (error: any) {
       console.error('Analytics error:', error);
       res.status(500).json({ message: 'Lỗi máy chủ nội bộ.' });

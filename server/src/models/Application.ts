@@ -104,67 +104,148 @@ export const ApplicationModel = {
     return { applications, total };
   },
 
-  async findByCompany(companyId: string, page: number = 1, limit: number = 100, status?: string): Promise<{ applications: any[]; total: number }> {
+  async findByCompany(
+    companyId: string,
+    page: number = 1,
+    limit: number = 15,
+    status?: string,
+    search?: string,
+    jobId?: string
+  ): Promise<{ applications: any[]; total: number; statusCounts: Record<string, number> }> {
     const offset = (page - 1) * limit;
     let whereClause = 'WHERE j.company_id = ?';
     const params: any[] = [companyId];
+    if (jobId && jobId !== 'all') {
+      whereClause += ' AND a.job_id = ?';
+      params.push(jobId);
+    }
     if (status) {
       whereClause += ' AND a.status = ?';
       params.push(status);
     }
-    const countSql = `SELECT COUNT(*) as total FROM applications a JOIN jobs j ON a.job_id = j.id ${whereClause}`;
-    const countRow = await db.get<{ total: number }>(countSql, params);
-    const total = countRow?.total || 0;
+    if (search) {
+      whereClause += ' AND (p.full_name LIKE ? OR u.email LIKE ? OR p.skills LIKE ? OR j.title LIKE ?)';
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+    }
 
-    const dataSql = `
-      SELECT a.*, j.title as job_title, j.company_id,
-             p.full_name as candidate_name, p.avatar as candidate_avatar,
-             p.phone as candidate_phone, p.skills as candidate_skills,
-             p.bio as candidate_bio, p.experience as candidate_experience,
-             p.location as candidate_location,
-             u.email as candidate_email
-      FROM applications a
-      JOIN jobs j ON a.job_id = j.id
-      LEFT JOIN users u ON a.candidate_id = u.id
-      LEFT JOIN profiles p ON a.candidate_id = p.user_id
-      ${whereClause}
-      ORDER BY a.applied_at DESC
-      OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
-    `;
-    const applications = await db.all(dataSql, [...params, offset, limit]);
-    return { applications, total };
+    const baseFilterParams = jobId && jobId !== 'all' ? [companyId, jobId] : [companyId];
+    const baseJobCond = jobId && jobId !== 'all' ? ' AND a.job_id = ?' : '';
+
+    const [countRow, statusRows, applications] = await Promise.all([
+      db.get<{ total: number }>(
+        `SELECT COUNT(*) as total
+         FROM applications a
+         JOIN jobs j ON a.job_id = j.id
+         LEFT JOIN users u ON a.candidate_id = u.id
+         LEFT JOIN profiles p ON a.candidate_id = p.user_id
+         ${whereClause}`,
+        params
+      ),
+      db.all<{ status: string; count: number }>(
+        `SELECT a.status, COUNT(*) AS count
+         FROM applications a
+         JOIN jobs j ON a.job_id = j.id
+         WHERE j.company_id = ?${baseJobCond}
+         GROUP BY a.status`,
+        baseFilterParams
+      ),
+      db.all(
+        `
+        SELECT a.*, j.title as job_title, j.company_id,
+               p.full_name as candidate_name, p.avatar as candidate_avatar,
+               p.phone as candidate_phone, p.skills as candidate_skills,
+               p.bio as candidate_bio, p.experience as candidate_experience,
+               p.location as candidate_location,
+               u.email as candidate_email
+        FROM applications a
+        JOIN jobs j ON a.job_id = j.id
+        LEFT JOIN users u ON a.candidate_id = u.id
+        LEFT JOIN profiles p ON a.candidate_id = p.user_id
+        ${whereClause}
+        ORDER BY a.applied_at DESC
+        OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+        `,
+        [...params, offset, limit]
+      ),
+    ]);
+
+    const statusCounts: Record<string, number> = { all: 0, received: 0, reviewing: 0, interview: 0, accepted: 0, rejected: 0 };
+    for (const r of statusRows) {
+      statusCounts[r.status] = Number(r.count || 0);
+      statusCounts.all += Number(r.count || 0);
+    }
+
+    return { applications, total: countRow?.total || 0, statusCounts };
   },
 
-  async findAllForAdmin(page: number = 1, limit: number = 100, status?: string): Promise<{ applications: any[]; total: number }> {
+  async findAllForAdmin(
+    page: number = 1,
+    limit: number = 15,
+    status?: string,
+    search?: string,
+    jobId?: string
+  ): Promise<{ applications: any[]; total: number; statusCounts: Record<string, number> }> {
     const offset = (page - 1) * limit;
     let whereClause = 'WHERE 1=1';
     const params: any[] = [];
+    if (jobId && jobId !== 'all') {
+      whereClause += ' AND a.job_id = ?';
+      params.push(jobId);
+    }
     if (status) {
       whereClause += ' AND a.status = ?';
       params.push(status);
     }
-    const countSql = `SELECT COUNT(*) as total FROM applications a ${whereClause}`;
-    const countRow = await db.get<{ total: number }>(countSql, params);
-    const total = countRow?.total || 0;
+    if (search) {
+      whereClause += ' AND (p.full_name LIKE ? OR u.email LIKE ? OR p.skills LIKE ? OR j.title LIKE ?)';
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+    }
 
-    const dataSql = `
-      SELECT a.*, j.title as job_title, j.company_id, c.company_name,
-             p.full_name as candidate_name, p.avatar as candidate_avatar,
-             p.phone as candidate_phone, p.skills as candidate_skills,
-             p.bio as candidate_bio, p.experience as candidate_experience,
-             p.location as candidate_location,
-             u.email as candidate_email
-      FROM applications a
-      LEFT JOIN jobs j ON a.job_id = j.id
-      LEFT JOIN companies c ON j.company_id = c.id
-      LEFT JOIN users u ON a.candidate_id = u.id
-      LEFT JOIN profiles p ON a.candidate_id = p.user_id
-      ${whereClause}
-      ORDER BY a.applied_at DESC
-      OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
-    `;
-    const applications = await db.all(dataSql, [...params, offset, limit]);
-    return { applications, total };
+    const baseJobCond = jobId && jobId !== 'all' ? ' WHERE a.job_id = ?' : '';
+    const baseFilterParams = jobId && jobId !== 'all' ? [jobId] : [];
+
+    const [countRow, statusRows, applications] = await Promise.all([
+      db.get<{ total: number }>(
+        `SELECT COUNT(*) as total
+         FROM applications a
+         LEFT JOIN jobs j ON a.job_id = j.id
+         LEFT JOIN users u ON a.candidate_id = u.id
+         LEFT JOIN profiles p ON a.candidate_id = p.user_id
+         ${whereClause}`,
+        params
+      ),
+      db.all<{ status: string; count: number }>(
+        `SELECT a.status, COUNT(*) AS count FROM applications a${baseJobCond} GROUP BY a.status`,
+        baseFilterParams
+      ),
+      db.all(
+        `
+        SELECT a.*, j.title as job_title, j.company_id, c.company_name,
+               p.full_name as candidate_name, p.avatar as candidate_avatar,
+               p.phone as candidate_phone, p.skills as candidate_skills,
+               p.bio as candidate_bio, p.experience as candidate_experience,
+               p.location as candidate_location,
+               u.email as candidate_email
+        FROM applications a
+        LEFT JOIN jobs j ON a.job_id = j.id
+        LEFT JOIN companies c ON j.company_id = c.id
+        LEFT JOIN users u ON a.candidate_id = u.id
+        LEFT JOIN profiles p ON a.candidate_id = p.user_id
+        ${whereClause}
+        ORDER BY a.applied_at DESC
+        OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+        `,
+        [...params, offset, limit]
+      ),
+    ]);
+
+    const statusCounts: Record<string, number> = { all: 0, received: 0, reviewing: 0, interview: 0, accepted: 0, rejected: 0 };
+    for (const r of statusRows) {
+      statusCounts[r.status] = Number(r.count || 0);
+      statusCounts.all += Number(r.count || 0);
+    }
+
+    return { applications, total: countRow?.total || 0, statusCounts };
   },
 
   async updateStatus(id: string, status: string): Promise<boolean> {

@@ -5,6 +5,7 @@ import { AuthRequest } from '../middlewares/auth';
 import { ApplicationModel } from '../models/Application';
 import { JobModel } from '../models/Job';
 import { CompanyModel } from '../models/Company';
+import { NotificationModel } from '../models/Notification';
 
 export const applicationController = {
   async apply(req: AuthRequest, res: Response): Promise<void> {
@@ -45,6 +46,17 @@ export const applicationController = {
         cv_file: cvFile,
         cover_letter: cover_letter || '',
       });
+
+      const comp = await CompanyModel.findById(job.company_id);
+      if (comp?.user_id) {
+        NotificationModel.create({
+          user_id: comp.user_id,
+          type: 'new_application',
+          title: `Có hồ sơ mới nộp vào "${job.title.slice(0, 60)}"`,
+          message: 'Một ứng viên vừa gửi CV ứng tuyển cho vị trí của công ty bạn.',
+          link: `/employer/candidates?jobId=${job.id}`,
+        }).catch(() => {});
+      }
 
       res.status(201).json({ message: 'Ứng tuyển thành công.', application });
     } catch (error: any) {
@@ -117,19 +129,22 @@ export const applicationController = {
   async getCompanyApplications(req: AuthRequest, res: Response): Promise<void> {
     try {
       const user = req.user!;
-      const page = parseInt(req.query.page as string) || 1;
-      const limit = parseInt(req.query.limit as string) || 100;
-      const status = req.query.status as string;
+      const page = Math.max(1, parseInt(req.query.page as string) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 15));
+      const status = (req.query.status as string) || undefined;
+      const search = (req.query.search as string) || undefined;
+      const jobId = (req.query.jobId as string) || undefined;
 
       if (user.role === 'admin') {
-        const { applications, total } = await ApplicationModel.findAllForAdmin(page, limit, status);
+        const { applications, total, statusCounts } = await ApplicationModel.findAllForAdmin(page, limit, status, search, jobId);
         res.json({
           data: applications,
+          statusCounts,
           pagination: {
             page,
             limit,
             total,
-            totalPages: Math.ceil(total / limit),
+            totalPages: Math.max(1, Math.ceil(total / limit)),
           },
         });
         return;
@@ -141,15 +156,16 @@ export const applicationController = {
         return;
       }
 
-      const { applications, total } = await ApplicationModel.findByCompany(company.id, page, limit, status);
+      const { applications, total, statusCounts } = await ApplicationModel.findByCompany(company.id, page, limit, status, search, jobId);
 
       res.json({
         data: applications,
+        statusCounts,
         pagination: {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit),
+          totalPages: Math.max(1, Math.ceil(total / limit)),
         },
       });
     } catch (error: any) {
@@ -190,6 +206,21 @@ export const applicationController = {
       }
 
       await ApplicationModel.updateStatus(id, status);
+
+      const statusTextMap: Record<string, string> = {
+        received: 'đã được tiếp nhận',
+        reviewing: 'đang được xem xét',
+        interview: 'đã được mời tham gia phỏng vấn',
+        accepted: 'đã trúng tuyển thành công',
+        rejected: 'chưa phù hợp ở đợt tuyển dụng này',
+      };
+      NotificationModel.create({
+        user_id: application.candidate_id,
+        type: 'application_status',
+        title: `Cập nhật trạng thái hồ sơ: ${application.job_title || 'Việc làm'}`,
+        message: `Hồ sơ ứng tuyển của bạn ${statusTextMap[status] || 'vừa được cập nhật'}.`,
+        link: '/applied-jobs',
+      }).catch(() => {});
 
       res.json({ message: 'Cập nhật trạng thái đơn ứng tuyển thành công.' });
     } catch (error: any) {

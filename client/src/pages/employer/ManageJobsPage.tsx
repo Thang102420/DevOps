@@ -40,7 +40,16 @@ const ManageJobsPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState(urlStatus);
   const [page, setPage] = useState(1);
-  const pageSize = 8;
+  const pageSize = 10;
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalJobs, setTotalJobs] = useState(0);
+  const [statusCounts, setStatusCounts] = useState<Record<string, number>>({
+    all: 0,
+    approved: 0,
+    pending: 0,
+    hidden: 0,
+    expired: 0,
+  });
 
   // Sync status filter when URL changes (e.g. clicking dashboard cards or browser back/forward)
   useEffect(() => {
@@ -62,11 +71,23 @@ const ManageJobsPage: React.FC = () => {
   // Delete modal state
   const [deleteJobId, setDeleteJobId] = useState<string | null>(null);
 
-  const fetchJobs = async () => {
+  const fetchJobs = async (targetPage = page, keyword = search, status = statusFilter) => {
     try {
       setLoading(true);
-      const res = await jobService.getMyJobs({ limit: 100 });
+      const res = await jobService.getMyJobs({
+        page: targetPage,
+        limit: pageSize,
+        search: keyword.trim() || undefined,
+        status: status || undefined,
+      });
       setJobs(res.data || []);
+      if (res.statusCounts) {
+        setStatusCounts(res.statusCounts);
+      }
+      if (res.pagination) {
+        setTotalPages(res.pagination.totalPages || 1);
+        setTotalJobs(res.pagination.total || 0);
+      }
     } catch (err) {
       console.error('Failed to load my jobs', err);
     } finally {
@@ -75,15 +96,18 @@ const ManageJobsPage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchJobs();
-  }, []);
+    const timer = window.setTimeout(() => {
+      fetchJobs(page, search, statusFilter);
+    }, search ? 300 : 0);
+    return () => window.clearTimeout(timer);
+  }, [page, search, statusFilter]);
 
   const handleToggleStatus = async (job: Job) => {
     const newStatus = job.status === 'hidden' ? 'approved' : 'hidden';
     try {
       await jobService.updateJobStatus(job.id, newStatus);
       toast.success(newStatus === 'hidden' ? 'Đã ẩn tin tuyển dụng.' : 'Đã hiển thị lại tin.');
-      fetchJobs();
+      fetchJobs(page, search, statusFilter);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || err?.message || 'Không thể cập nhật trạng thái tin.');
     }
@@ -95,26 +119,10 @@ const ManageJobsPage: React.FC = () => {
       await jobService.deleteJob(deleteJobId);
       toast.success('Đã xóa tin tuyển dụng thành công.');
       setDeleteJobId(null);
-      fetchJobs();
+      fetchJobs(page, search, statusFilter);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || err?.message || 'Không thể xóa tin tuyển dụng.');
     }
-  };
-
-  const filteredJobs = jobs.filter((job) => {
-    const matchSearch = job.title.toLowerCase().includes(search.toLowerCase());
-    const matchStatus = !statusFilter || job.status === statusFilter;
-    return matchSearch && matchStatus;
-  });
-
-  const totalPages = Math.ceil(filteredJobs.length / pageSize) || 1;
-  const paginatedJobs = filteredJobs.slice((page - 1) * pageSize, page * pageSize);
-
-  const statusCounts = {
-    all: jobs.length,
-    approved: jobs.filter((j) => j.status === 'approved').length,
-    pending: jobs.filter((j) => j.status === 'pending').length,
-    hidden: jobs.filter((j) => j.status === 'hidden').length,
   };
 
   return (
@@ -127,7 +135,7 @@ const ManageJobsPage: React.FC = () => {
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 mt-1">
             {isAdmin
-              ? 'Theo dõi, chỉnh sửa, ẩn/hiện hoặc kiểm duyệt các vị trí tuyển dụng trên toàn hệ thống.'
+              ? `Theo dõi, chỉnh sửa, ẩn/hiện hoặc kiểm duyệt ${statusCounts.all.toLocaleString('vi-VN')} vị trí tuyển dụng trên toàn hệ thống.`
               : 'Theo dõi, chỉnh sửa, ẩn/hiện hoặc xóa các vị trí đang tuyển của doanh nghiệp bạn.'}
           </p>
         </div>
@@ -144,12 +152,13 @@ const ManageJobsPage: React.FC = () => {
       </div>
 
       {/* Quick Status Tabs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         {[
-          { key: '', label: 'Tổng số tin', count: statusCounts.all },
-          { key: 'approved', label: 'Đang tuyển', count: statusCounts.approved },
-          { key: 'pending', label: 'Chờ duyệt', count: statusCounts.pending },
-          { key: 'hidden', label: 'Đã ẩn', count: statusCounts.hidden },
+          { key: '', label: 'Tổng số tin', count: statusCounts.all || 0 },
+          { key: 'approved', label: 'Đang tuyển', count: statusCounts.approved || 0 },
+          { key: 'pending', label: 'Chờ duyệt', count: statusCounts.pending || 0 },
+          { key: 'hidden', label: 'Đã ẩn', count: statusCounts.hidden || 0 },
+          { key: 'expired', label: 'Đã hết hạn', count: statusCounts.expired || 0 },
         ].map((tab) => (
           <button
             key={tab.key || 'all'}
@@ -162,7 +171,7 @@ const ManageJobsPage: React.FC = () => {
             }`}
           >
             <p className="text-xs text-gray-500 dark:text-gray-400">{tab.label}</p>
-            <p className="text-xl font-extrabold text-gray-900 dark:text-white mt-0.5">{tab.count}</p>
+            <p className="text-xl font-extrabold text-gray-900 dark:text-white mt-0.5">{tab.count.toLocaleString('vi-VN')}</p>
           </button>
         ))}
       </div>
@@ -173,9 +182,12 @@ const ManageJobsPage: React.FC = () => {
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             type="text"
-            placeholder="Tìm theo tiêu đề công việc..."
+            placeholder="Tìm theo tiêu đề công việc, tên công ty hoặc địa điểm..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             className="w-full pl-10 pr-3 py-2 text-xs bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
           />
         </div>
@@ -189,6 +201,7 @@ const ManageJobsPage: React.FC = () => {
           <option value="approved">Đang tuyển (Approved)</option>
           <option value="pending">Chờ duyệt (Pending)</option>
           <option value="hidden">Đã ẩn (Hidden)</option>
+          <option value="expired">Đã hết hạn (Expired)</option>
           <option value="rejected">Bị từ chối (Rejected)</option>
         </select>
       </div>
@@ -198,7 +211,7 @@ const ManageJobsPage: React.FC = () => {
         <div className="flex justify-center py-20">
           <Spinner size="lg" />
         </div>
-      ) : filteredJobs.length === 0 ? (
+      ) : jobs.length === 0 ? (
         <EmptyState
           icon={Briefcase}
           title="Không tìm thấy tin tuyển dụng nào"
@@ -226,7 +239,7 @@ const ManageJobsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800 text-xs">
-                {paginatedJobs.map((job) => (
+                {jobs.map((job) => (
                   <tr key={job.id} className="hover:bg-gray-50/60 dark:hover:bg-gray-800/40 transition-colors">
                     <td className="py-4 px-6">
                       <Link
@@ -323,7 +336,7 @@ const ManageJobsPage: React.FC = () => {
           {totalPages > 1 && (
             <div className="p-4 border-t border-gray-100 dark:border-gray-800 flex justify-between items-center text-xs">
               <span className="text-gray-500">
-                Hiển thị {(page - 1) * pageSize + 1} - {Math.min(page * pageSize, filteredJobs.length)} trong {filteredJobs.length} tin
+                Hiển thị {(page - 1) * pageSize + 1} - {Math.min(page * pageSize, totalJobs)} trong {totalJobs.toLocaleString('vi-VN')} tin
               </span>
               <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} />
             </div>

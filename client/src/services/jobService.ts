@@ -36,8 +36,8 @@ const jobService = {
     return response.data;
   },
 
-  getMyJobs: async (params?: { page?: number; limit?: number; status?: string }): Promise<PaginatedResponse<Job>> => {
-    const response = await api.get<PaginatedResponse<Job>>('/jobs/employer/my-jobs', { params });
+  getMyJobs: async (params?: { page?: number; limit?: number; status?: string; search?: string }): Promise<PaginatedResponse<Job> & { statusCounts?: Record<string, number> }> => {
+    const response = await api.get<PaginatedResponse<Job> & { statusCounts?: Record<string, number> }>('/jobs/employer/my-jobs', { params });
     return response.data;
   },
 };
