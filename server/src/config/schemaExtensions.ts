@@ -146,4 +146,32 @@ export async function applyExtendedSchema(db: SqlExecutor): Promise<void> {
     IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_candidate_resumes_cand_created' AND object_id = OBJECT_ID('dbo.candidate_resumes'))
       CREATE NONCLUSTERED INDEX IX_candidate_resumes_cand_created ON dbo.candidate_resumes(candidate_id, created_at DESC);
   `);
+
+  // Batch 3: Admin AI Analysis & Audit History (non-duplicate additive table)
+  await db.exec(`
+    IF OBJECT_ID('dbo.ai_admin_analyses', 'U') IS NULL
+    CREATE TABLE dbo.ai_admin_analyses (
+      id NVARCHAR(64) NOT NULL PRIMARY KEY,
+      analysis_type NVARCHAR(50) NOT NULL,
+      target_type NVARCHAR(50) NULL,
+      target_id NVARCHAR(64) NULL,
+      target_label NVARCHAR(255) NULL,
+      performed_by NVARCHAR(64) NOT NULL,
+      ai_mode NVARCHAR(30) NOT NULL DEFAULT 'llm',
+      provider NVARCHAR(30) NULL,
+      model NVARCHAR(80) NULL,
+      score INT NULL,
+      recommendation NVARCHAR(60) NULL,
+      summary NVARCHAR(1000) NULL,
+      signals_json NVARCHAR(MAX) NOT NULL,
+      outcome_status NVARCHAR(60) NULL,
+      created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+    );
+
+    IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ai_admin_analyses_type_target' AND object_id = OBJECT_ID('dbo.ai_admin_analyses'))
+      CREATE NONCLUSTERED INDEX IX_ai_admin_analyses_type_target ON dbo.ai_admin_analyses(analysis_type, target_id, created_at DESC);
+
+    IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ai_admin_analyses_actor' AND object_id = OBJECT_ID('dbo.ai_admin_analyses'))
+      CREATE NONCLUSTERED INDEX IX_ai_admin_analyses_actor ON dbo.ai_admin_analyses(performed_by, created_at DESC);
+  `);
 }

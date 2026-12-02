@@ -38,7 +38,7 @@ function getAIConfig(): {
   const rawProvider = (process.env.AI_PROVIDER || 'gemini').trim().toLowerCase();
   const provider: AIProvider = rawProvider === 'openai' ? 'openai' : 'gemini';
   const apiKey = (process.env.AI_API_KEY || '').trim();
-  const defaultModel = provider === 'openai' ? 'gpt-4o-mini' : 'gemini-3-flash-preview';
+  const defaultModel = provider === 'openai' ? 'gpt-4o-mini' : 'gemini-3.5-flash-lite';
   const model = (process.env.AI_MODEL || defaultModel).trim();
   const timeoutMs = Math.max(5000, parseInt(process.env.AI_TIMEOUT_MS || '45000', 10) || 45000);
   const baseUrl = process.env.AI_BASE_URL ? process.env.AI_BASE_URL.trim().replace(/\/+$/, '') : undefined;
@@ -82,7 +82,6 @@ function parseJsonResponse<T>(rawText: string): T {
 
 async function callGemini(cfg: ReturnType<typeof getAIConfig>, options: GenerateOptions): Promise<string> {
   const host = cfg.baseUrl || 'https://generativelanguage.googleapis.com/v1beta';
-  const endpoint = `${host}/models/${encodeURIComponent(cfg.model)}:generateContent`;
 
   const contents: Array<{ role: 'user' | 'model'; parts: any[] }> = (options.history || []).map((turn) => ({
     role: turn.role === 'assistant' ? 'model' : 'user',
@@ -112,53 +111,77 @@ async function callGemini(cfg: ReturnType<typeof getAIConfig>, options: Generate
     },
   };
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), cfg.timeoutMs);
+  const modelsToTry =
+    cfg.provider === 'gemini' && !cfg.baseUrl && cfg.model === 'gemini-3.5-flash-lite'
+      ? [cfg.model, 'gemini-flash-lite-latest']
+      : [cfg.model];
 
-  try {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': cfg.apiKey,
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
+  let lastError: AIError | null = null;
 
-    if (!response.ok) {
-      if (response.status === 401 || response.status === 403) {
-        throw new AIError('AI API Key không hợp lệ hoặc chưa được cấp quyền. Vui lòng kiểm tra AI_API_KEY.', 502);
+  for (let attempt = 0; attempt < modelsToTry.length; attempt++) {
+    const activeModel = modelsToTry[attempt];
+    const endpoint = `${host}/models/${encodeURIComponent(activeModel)}:generateContent`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), cfg.timeoutMs);
+
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': cfg.apiKey,
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          throw new AIError('AI API Key không hợp lệ hoặc chưa được cấp quyền. Vui lòng kiểm tra AI_API_KEY.', 502);
+        }
+        if (response.status === 429) {
+          throw new AIError('Dịch vụ AI đang quá tải hoặc hết hạn mức tạm thời. Vui lòng thử lại sau ít phút.', 429);
+        }
+        if (response.status === 503) {
+          lastError = new AIError('Mô hình AI tạm thời đang quá tải. Vui lòng thử lại sau vài giây.', 503);
+          if (attempt < modelsToTry.length - 1) {
+            await new Promise((r) => setTimeout(r, 800));
+            continue;
+          }
+          throw lastError;
+        }
+        throw new AIError(`Dịch vụ AI (Gemini) phản hồi lỗi HTTP ${response.status}.`, 502);
       }
-      if (response.status === 429) {
-        throw new AIError('Dịch vụ AI đang quá tải hoặc hết hạn mức tạm thời. Vui lòng thử lại sau ít phút.', 429);
-      }
-      if (response.status === 503) {
-        throw new AIError('Mô hình AI tạm thời đang quá tải. Vui lòng thử lại sau vài giây.', 503);
-      }
-      throw new AIError(`Dịch vụ AI (Gemini) phản hồi lỗi HTTP ${response.status}.`, 502);
-    }
 
-    const payload: any = await response.json();
-    const text = payload?.candidates?.[0]?.content?.parts
-      ?.filter((p: any) => !p?.thought)
-      ?.map((p: any) => p?.text || '')
-      .join('')
-      .trim();
+      const payload: any = await response.json();
+      const text = payload?.candidates?.[0]?.content?.parts
+        ?.filter((p: any) => !p?.thought)
+        ?.map((p: any) => p?.text || '')
+        .join('')
+        .trim();
 
-    if (!text) {
-      throw new AIError('AI không trả về nội dung phản hồi. Vui lòng thử lại.', 502);
+      if (!text) {
+        throw new AIError('AI không trả về nội dung phản hồi. Vui lòng thử lại.', 502);
+      }
+      return text;
+    } catch (err: any) {
+      if (err instanceof AIError) {
+        if (err.statusCode === 503 && attempt < modelsToTry.length - 1) {
+          lastError = err;
+          continue;
+        }
+        throw err;
+      }
+      if (err?.name === 'AbortError') {
+        throw new AIError('Yêu cầu AI vượt quá thời gian chờ. Vui lòng thử lại.', 504);
+      }
+      throw new AIError('Không thể kết nối đến dịch vụ Gemini AI.', 502);
+    } finally {
+      clearTimeout(timer);
     }
-    return text;
-  } catch (err: any) {
-    if (err instanceof AIError) throw err;
-    if (err?.name === 'AbortError') {
-      throw new AIError('Yêu cầu AI vượt quá thời gian chờ. Vui lòng thử lại.', 504);
-    }
-    throw new AIError('Không thể kết nối đến dịch vụ Gemini AI.', 502);
-  } finally {
-    clearTimeout(timer);
   }
+
+  throw lastError || new AIError('Mô hình AI tạm thời đang quá tải. Vui lòng thử lại sau vài giây.', 503);
 }
 
 async function callOpenAI(cfg: ReturnType<typeof getAIConfig>, options: GenerateOptions): Promise<string> {

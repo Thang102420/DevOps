@@ -14,6 +14,8 @@ import { ProfileModel } from '../models/Profile';
 import { JobModel } from '../models/Job';
 import { ApplicationModel } from '../models/Application';
 import { CompanyModel } from '../models/Company';
+import { AdminAIModel } from '../models/AdminAIModel';
+import { adminAIService } from '../services/adminAIService';
 import { extractCVFromBuffer, extractCVFromStoredUrl, redactSensitivePII } from '../utils/cvParser';
 
 function handleAIError(res: Response, error: any, context: string): void {
@@ -506,16 +508,101 @@ export const aiController = {
         conv = await AIConversationModel.create(userId, title);
       }
 
-      const [prevMessages, realJobs, profile] = await Promise.all([
-        AIMessageModel.listByConversation(conv.id, 12),
-        fetchApprovedJobsContext(cleanMessage, 15),
-        req.user!.role === 'candidate' ? ProfileModel.findByUserId(userId) : Promise.resolve(undefined),
-      ]);
-
+      const prevMessages = await AIMessageModel.listByConversation(conv.id, 12);
       const historyTurns = prevMessages.map((m) => ({
         role: m.role,
         content: m.content,
       }));
+
+      // Dedicated live SQL Server Admin Operations Copilot branch
+      if (req.user!.role === 'admin') {
+        const { liveSnapshot, querySpecificEvidence } = await adminAIService.buildAdminChatContext(cleanMessage);
+
+        const adminSystemPrompt = [
+          'Bạn là Trợ lý AI Điều hành Quản trị viên (Admin AI Copilot) của nền tảng tuyển dụng Timviec.',
+          'Bạn truy vấn số liệu THỰC TẾ từ cơ sở dữ liệu SQL Server để hỗ trợ Quản trị viên thống kê, giám sát, phát hiện cảnh báo và đề xuất vận hành.',
+          'QUY TẮC BẮT BUỘC:',
+          '1. Chỉ sử dụng CHÍNH XÁC các con số và tên đối tượng có trong ADMIN_LIVE_SQL_SNAPSHOT và QUERY_SPECIFIC_EVIDENCE bên dưới.',
+          '2. TUYỆT ĐỐI KHÔNG tự bịa số liệu, không trả lời chung chung kiểu ước lượng khi đã có dữ liệu thật.',
+          '3. Trả lời bằng tiếng Việt súc tích, có cấu trúc gạch đầu dòng, nêu rõ số liệu + nhận xét + đề xuất hành động ưu tiên nếu phù hợp.',
+          '4. Trả về JSON hợp lệ theo schema:',
+          '{',
+          '  "reply": "string (câu trả lời chi tiết bằng tiếng Việt kèm số liệu thực tế)",',
+          '  "suggestedRoutes": [',
+          '    { "label": "string (tên nút điều hướng nhanh)", "path": "string (đường dẫn hợp lệ bắt đầu bằng /admin/... hoặc /employer/...)" }',
+          '  ]',
+          '}',
+        ].join('\n');
+
+        const adminContextBlock = [
+          `ADMIN_LIVE_SQL_SNAPSHOT:\n${JSON.stringify(liveSnapshot)}`,
+          Object.keys(querySpecificEvidence).length > 0
+            ? `QUERY_SPECIFIC_EVIDENCE:\n${JSON.stringify(querySpecificEvidence)}`
+            : '',
+          `CÂU HỎI QUẢN TRỊ VIÊN:\n${cleanMessage}`,
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+
+        let aiResp: { reply: string; suggestedRoutes?: Array<{ label: string; path: string }> };
+        try {
+          aiResp = await aiService.generateJson<{
+            reply: string;
+            suggestedRoutes?: Array<{ label: string; path: string }>;
+          }>({
+            systemPrompt: adminSystemPrompt,
+            userPrompt: adminContextBlock,
+            history: historyTurns,
+            temperature: 0.2,
+            maxOutputTokens: 2048,
+          });
+        } catch (err: any) {
+          const status = err instanceof AIError ? err.statusCode : 502;
+          const msg = err instanceof AIError ? err.message : 'Dịch vụ AI LLM không phản hồi khi phân tích câu hỏi Admin.';
+          res.status(status).json({
+            message: msg,
+            aiServiceUnavailable: true,
+            liveDatabaseSnapshot: liveSnapshot,
+          });
+          return;
+        }
+
+        const userMsg = await AIMessageModel.create({
+          conversation_id: conv.id,
+          role: 'user',
+          content: cleanMessage,
+        });
+
+        const assistantMsg = await AIMessageModel.create({
+          conversation_id: conv.id,
+          role: 'assistant',
+          content: aiResp.reply || 'Chưa nhận được phản hồi hợp lệ từ mô hình AI.',
+          recommended_job_ids: [],
+        });
+
+        const safeRoutes = Array.isArray(aiResp.suggestedRoutes)
+          ? aiResp.suggestedRoutes
+              .filter((r) => r?.label && typeof r?.path === 'string' && (r.path.startsWith('/admin/') || r.path.startsWith('/employer/')))
+              .slice(0, 4)
+          : [];
+
+        res.json({
+          conversation: conv,
+          userMessage: userMsg,
+          assistantMessage: {
+            ...assistantMsg,
+            recommendedJobs: [],
+            suggestedRoutes: safeRoutes,
+            adminSnapshot: liveSnapshot.overview,
+          },
+        });
+        return;
+      }
+
+      const [realJobs, profile] = await Promise.all([
+        fetchApprovedJobsContext(cleanMessage, 15),
+        req.user!.role === 'candidate' ? ProfileModel.findByUserId(userId) : Promise.resolve(undefined),
+      ]);
 
       const candidateProfileBrief = profile
         ? {
@@ -1012,6 +1099,145 @@ export const aiController = {
       });
     } catch (error: any) {
       handleAIError(res, error, 'Get candidate evaluation error');
+    }
+  },
+
+  /**
+   * Admin AI 2.1: Instant deterministic precheck for pending jobs queue
+   */
+  async adminPrecheckJobs(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const jobIds = Array.isArray(req.body?.jobIds) ? req.body.jobIds : [];
+      const precheckMap = await adminAIService.precheckPendingJobs(jobIds);
+      res.json({ precheckMap });
+    } catch (error: any) {
+      handleAIError(res, error, 'Admin precheck jobs error');
+    }
+  },
+
+  /**
+   * Admin AI 2.1: Deep job moderation analysis + duplicate detection + history
+   */
+  async adminModerateJob(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const { jobId } = req.params;
+      const result = await adminAIService.moderateJob(jobId, req.user!.id);
+      res.json(result);
+    } catch (error: any) {
+      handleAIError(res, error, 'Admin moderate job error');
+    }
+  },
+
+  async adminGetJobModerationHistory(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const { jobId } = req.params;
+      const history = await AdminAIModel.listHistory({
+        analysis_type: 'job_moderation',
+        target_id: jobId,
+        limit: 10,
+      });
+      res.json({ data: history });
+    } catch (error: any) {
+      handleAIError(res, error, 'Admin get job moderation history error');
+    }
+  },
+
+  /**
+   * Admin AI 2.2: Bias-free candidate CV & profile audit
+   */
+  async adminAuditCandidate(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const { userId } = req.params;
+      const result = await adminAIService.auditCandidate(userId, req.user!.id);
+      res.json(result);
+    } catch (error: any) {
+      handleAIError(res, error, 'Admin audit candidate error');
+    }
+  },
+
+  async adminGetCandidateAuditHistory(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const { userId } = req.params;
+      const history = await AdminAIModel.listHistory({
+        analysis_type: 'candidate_audit',
+        target_id: userId,
+        limit: 10,
+      });
+      res.json({ data: history });
+    } catch (error: any) {
+      handleAIError(res, error, 'Admin get candidate audit history error');
+    }
+  },
+
+  /**
+   * Admin AI 2.4: Live SQL anomaly alerts & prioritized admin tasks
+   */
+  async adminGetAlerts(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      const report = await adminAIService.getAlertsAndRecommendations(req.user!.id, forceRefresh);
+      res.json({ report });
+    } catch (error: any) {
+      handleAIError(res, error, 'Admin get alerts error');
+    }
+  },
+
+  async adminGetAlertsHistory(_req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const history = await AdminAIModel.listHistory({
+        analysis_type: 'alerts_briefing',
+        limit: 15,
+      });
+      res.json({ data: history });
+    } catch (error: any) {
+      handleAIError(res, error, 'Admin get alerts history error');
+    }
+  },
+
+  /**
+   * Admin AI 2.5: Recruitment trends, posting quality, and period-to-period analytics report
+   */
+  async adminGenerateAnalyticsInsights(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const { period, year, month } = req.body || {};
+      const result = await adminAIService.generateAnalyticsInsights(
+        { period, year, month },
+        req.user!.id
+      );
+      res.json(result);
+    } catch (error: any) {
+      handleAIError(res, error, 'Admin analytics insights error');
+    }
+  },
+
+  async adminGetAnalyticsHistory(_req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const history = await AdminAIModel.listHistory({
+        analysis_type: 'analytics_report',
+        limit: 15,
+      });
+      res.json({ data: history });
+    } catch (error: any) {
+      handleAIError(res, error, 'Admin analytics history error');
+    }
+  },
+
+  async adminUpdateAnalysisOutcome(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const { analysisId } = req.params;
+      const { outcomeStatus } = req.body || {};
+      if (!outcomeStatus || typeof outcomeStatus !== 'string') {
+        res.status(400).json({ message: 'Thiếu trạng thái kết quả (outcomeStatus).' });
+        return;
+      }
+      const updated = await AdminAIModel.updateOutcomeById(analysisId, outcomeStatus);
+      if (!updated) {
+        res.status(404).json({ message: 'Không tìm thấy bản ghi phân tích.' });
+        return;
+      }
+      res.json({ message: 'Đã cập nhật trạng thái theo dõi phân tích.' });
+    } catch (error: any) {
+      handleAIError(res, error, 'Update analysis outcome error');
     }
   },
 };

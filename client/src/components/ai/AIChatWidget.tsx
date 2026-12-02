@@ -14,8 +14,10 @@ import {
   Loader2,
   Lock,
   AlertTriangle,
+  ShieldCheck,
+  ArrowRight,
 } from 'lucide-react';
-import { AIConfigStatus, AIConversation, AIChatMessage } from '@/types';
+import { AIConfigStatus, AIConversation, AIChatMessage, AdminAlertsReport } from '@/types';
 import { aiService } from '@/services/aiService';
 import { formatSalary } from '@/components/jobs/JobCard';
 import useAuthStore from '@/store/authStore';
@@ -27,8 +29,16 @@ const QUICK_PROMPTS = [
   'Các câu hỏi phỏng vấn phổ biến và cách trả lời',
 ];
 
+const ADMIN_QUICK_PROMPTS = [
+  'Thống kê tổng quan người dùng, công ty, tin tuyển dụng và hồ sơ hiện tại',
+  'Có những cảnh báo tin bất thường, chờ duyệt lâu hoặc NTD vi phạm nào?',
+  'Top ngành nghề và doanh nghiệp tuyển dụng nổi bật nhất trên hệ thống',
+  'Đề xuất công việc Quản trị viên cần ưu tiên xử lý hôm nay',
+];
+
 const AIChatWidget: React.FC = () => {
   const { isAuthenticated, user } = useAuthStore();
+  const isAdmin = user?.role === 'admin';
   const [open, setOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
 
@@ -41,6 +51,7 @@ const AIChatWidget: React.FC = () => {
   const [sending, setSending] = useState(false);
   const [loadingConv, setLoadingConv] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [adminFallbackAlerts, setAdminFallbackAlerts] = useState<AdminAlertsReport | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -99,6 +110,7 @@ const AIChatWidget: React.FC = () => {
     if (!text || sending) return;
 
     setError(null);
+    setAdminFallbackAlerts(null);
     if (!promptText) setInput('');
 
     const tempUserMsg: AIChatMessage = {
@@ -128,7 +140,10 @@ const AIChatWidget: React.FC = () => {
     } catch (err: any) {
       setMessages((prev) => prev.filter((m) => m.id !== tempUserMsg.id));
       if (!promptText) setInput(text);
-      setError(err.message || 'Không thể nhận phản hồi từ AI lúc này.');
+      setError(err?.response?.data?.message || err.message || 'Không thể nhận phản hồi từ AI lúc này.');
+      if (isAdmin) {
+        aiService.adminGetAlerts().then((r) => setAdminFallbackAlerts(r.report)).catch(() => {});
+      }
     } finally {
       setSending(false);
     }
@@ -139,18 +154,26 @@ const AIChatWidget: React.FC = () => {
       {open && (
         <div className="mb-3 w-[calc(100vw-2rem)] sm:w-[420px] h-[560px] max-h-[80vh] bg-white dark:bg-gray-900 rounded-3xl shadow-2xl border border-gray-200/80 dark:border-gray-800 flex flex-col overflow-hidden animate-fade-in">
           {/* Header */}
-          <div className="px-4 py-3.5 bg-gradient-to-r from-primary-600 to-indigo-600 text-white flex items-center justify-between flex-shrink-0">
+          <div className={`px-4 py-3.5 text-white flex items-center justify-between flex-shrink-0 ${
+            isAdmin
+              ? 'bg-gradient-to-r from-red-600 via-indigo-700 to-indigo-600'
+              : 'bg-gradient-to-r from-primary-600 to-indigo-600'
+          }`}>
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
-                <Bot className="w-5 h-5" />
+                {isAdmin ? <ShieldCheck className="w-5 h-5" /> : <Bot className="w-5 h-5" />}
               </div>
               <div>
                 <h3 className="font-bold text-sm leading-tight flex items-center gap-1.5">
-                  <span>Trợ lý AI Timviec</span>
+                  <span>{isAdmin ? 'Trợ lý AI Quản trị' : 'Trợ lý AI Timviec'}</span>
                   <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                 </h3>
                 <p className="text-[11px] text-primary-100">
-                  {status?.configured ? `Hoạt động • ${status.model}` : 'Tư vấn nghề nghiệp & việc làm'}
+                  {status?.configured
+                    ? `Hoạt động • ${status.model}`
+                    : isAdmin
+                    ? 'Truy vấn số liệu & cảnh báo thực tế'
+                    : 'Tư vấn nghề nghiệp & việc làm'}
                 </p>
               </div>
             </div>
@@ -277,13 +300,21 @@ const AIChatWidget: React.FC = () => {
                 ) : messages.length === 0 ? (
                   <div className="space-y-4 py-2">
                     <div className="p-3.5 rounded-2xl bg-gray-100 dark:bg-gray-800 text-xs text-gray-700 dark:text-gray-300 leading-relaxed">
-                      Xin chào <span className="font-semibold">{user?.email}</span>! Tôi là trợ lý AI của Timviec. Bạn muốn tìm việc làm thực tế trên hệ thống, tư vấn CV hay chuẩn bị phỏng vấn?
+                      {isAdmin ? (
+                        <>
+                          Xin chào Quản trị viên <span className="font-semibold">{user?.email}</span>! Tôi có thể truy vấn trực tiếp số liệu hệ thống, tình hình tin tuyển dụng, hồ sơ ứng tuyển và cảnh báo vận hành từ SQL Server.
+                        </>
+                      ) : (
+                        <>
+                          Xin chào <span className="font-semibold">{user?.email}</span>! Tôi là trợ lý AI của Timviec. Bạn muốn tìm việc làm thực tế trên hệ thống, tư vấn CV hay chuẩn bị phỏng vấn?
+                        </>
+                      )}
                     </div>
                     <div className="space-y-1.5">
                       <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider px-1">
                         Gợi ý câu hỏi nhanh:
                       </p>
-                      {QUICK_PROMPTS.map((q) => (
+                      {(isAdmin ? ADMIN_QUICK_PROMPTS : QUICK_PROMPTS).map((q) => (
                         <button
                           key={q}
                           type="button"
@@ -310,6 +341,22 @@ const AIChatWidget: React.FC = () => {
                       >
                         {msg.content}
                       </div>
+
+                      {msg.role === 'assistant' && msg.suggestedRoutes && msg.suggestedRoutes.length > 0 && (
+                        <div className="mt-2 w-[92%] flex flex-wrap gap-1.5">
+                          {msg.suggestedRoutes.map((route) => (
+                            <Link
+                              key={`${route.path}-${route.label}`}
+                              to={route.path}
+                              onClick={() => setOpen(false)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[11px] font-semibold transition-colors"
+                            >
+                              <span>{route.label}</span>
+                              <ArrowRight className="w-3 h-3" />
+                            </Link>
+                          ))}
+                        </div>
+                      )}
 
                       {msg.role === 'assistant' && msg.recommendedJobs && msg.recommendedJobs.length > 0 && (
                         <div className="mt-2 w-[92%] space-y-2">
@@ -358,8 +405,25 @@ const AIChatWidget: React.FC = () => {
                 )}
 
                 {error && (
-                  <div className="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-[11px] text-red-700 dark:text-red-300">
-                    {error}
+                  <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-[11px] text-red-700 dark:text-red-300 space-y-2">
+                    <p className="font-semibold">{error}</p>
+                    {isAdmin && adminFallbackAlerts && (
+                      <div className="pt-2 border-t border-red-200/70 dark:border-red-800/70 text-gray-700 dark:text-gray-200 space-y-1">
+                        <p className="font-bold text-[10px] uppercase text-gray-500">
+                          Cảnh báo SQL Server trực tiếp ({adminFallbackAlerts.totalAlerts} mục):
+                        </p>
+                        {adminFallbackAlerts.alerts.slice(0, 3).map((al) => (
+                          <Link
+                            key={al.id}
+                            to={al.actionPath}
+                            onClick={() => setOpen(false)}
+                            className="block p-1.5 rounded-lg bg-white/80 dark:bg-gray-900/80 border border-gray-200 dark:border-gray-700 hover:border-indigo-400"
+                          >
+                            <span className="font-semibold">{al.title}</span>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -377,12 +441,12 @@ const AIChatWidget: React.FC = () => {
                 <input
                   id="ai-chat-input"
                   name="message"
-                  aria-label="Nhập câu hỏi tư vấn việc làm"
+                  aria-label="Nhập câu hỏi tư vấn"
                   type="text"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   disabled={sending}
-                  placeholder="Hỏi việc làm, CV, phỏng vấn..."
+                  placeholder={isAdmin ? 'Hỏi số liệu, cảnh báo, xu hướng...' : 'Hỏi việc làm, CV, phỏng vấn...'}
                   className="flex-1 px-3.5 py-2.5 text-xs bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
                 />
                 <button

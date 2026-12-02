@@ -78,4 +78,20 @@ router.get(
   aiController.getCandidateEvaluation
 );
 
+// Admin AI Operations Suite (strictly admin role)
+router.post('/admin/moderate-jobs/precheck', authenticate, authorize('admin'), aiController.adminPrecheckJobs);
+router.post('/admin/moderate-job/:jobId', authenticate, authorize('admin'), aiRateLimit, aiController.adminModerateJob);
+router.get('/admin/moderate-job/:jobId/history', authenticate, authorize('admin'), aiController.adminGetJobModerationHistory);
+router.post('/admin/audit-candidate/:userId', authenticate, authorize('admin'), aiRateLimit, aiController.adminAuditCandidate);
+router.get('/admin/audit-candidate/:userId/history', authenticate, authorize('admin'), aiController.adminGetCandidateAuditHistory);
+router.get('/admin/alerts', authenticate, authorize('admin'), aiController.adminGetAlerts);
+router.post('/admin/alerts/refresh', authenticate, authorize('admin'), aiRateLimit, (req, res) => {
+  req.query.refresh = '1';
+  return aiController.adminGetAlerts(req, res);
+});
+router.get('/admin/alerts/history', authenticate, authorize('admin'), aiController.adminGetAlertsHistory);
+router.post('/admin/analytics-insights', authenticate, authorize('admin'), aiRateLimit, aiController.adminGenerateAnalyticsInsights);
+router.get('/admin/analytics-insights/history', authenticate, authorize('admin'), aiController.adminGetAnalyticsHistory);
+router.patch('/admin/analyses/:analysisId/outcome', authenticate, authorize('admin'), aiController.adminUpdateAnalysisOutcome);
+
 export default router;

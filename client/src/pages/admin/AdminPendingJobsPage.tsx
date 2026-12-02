@@ -1,18 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { FileCheck, CheckCircle2, XCircle, Building2, MapPin, Calendar, Eye, AlertCircle, Search } from 'lucide-react';
-import { Job } from '@/types';
+import { FileCheck, CheckCircle2, XCircle, Building2, MapPin, Calendar, Eye, AlertCircle, Search, Sparkles } from 'lucide-react';
+import { AdminJobPrecheckItem, Job } from '@/types';
 import { adminService } from '@/services/adminService';
+import { aiService } from '@/services/aiService';
 import { formatSalary, jobTypeLabels } from '@/components/jobs/JobCard';
 import Spinner from '@/components/common/Spinner';
 import EmptyState from '@/components/common/EmptyState';
 import Modal from '@/components/common/Modal';
 import Pagination from '@/components/common/Pagination';
+import AdminJobModerationModal from '@/components/admin/AdminJobModerationModal';
 import toast from 'react-hot-toast';
 
 const AdminPendingJobsPage: React.FC = () => {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
+  const [aiModerationJob, setAiModerationJob] = useState<Job | null>(null);
+  const [precheckMap, setPrecheckMap] = useState<Record<string, AdminJobPrecheckItem>>({});
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -26,7 +30,16 @@ const AdminPendingJobsPage: React.FC = () => {
         limit: 10,
         search: keyword.trim() || undefined,
       });
-      setJobs(res.data || []);
+      const list = res.data || [];
+      setJobs(list);
+      if (list.length > 0) {
+        aiService
+          .adminPrecheckJobs(list.map((j) => j.id))
+          .then((pre) => setPrecheckMap(pre.precheckMap || {}))
+          .catch(() => {});
+      } else {
+        setPrecheckMap({});
+      }
       if (res.pagination) {
         setTotalPages(res.pagination.totalPages || 1);
         setTotalJobs(res.pagination.total || 0);
@@ -150,11 +163,42 @@ const AdminPendingJobsPage: React.FC = () => {
                     <span>•</span>
                     <span>Ngày gửi: {new Date(job.created_at).toLocaleDateString('vi-VN')}</span>
                   </div>
+
+                  {precheckMap[job.id] && (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-bold border ${
+                          precheckMap[job.id].riskLevel === 'high'
+                            ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800'
+                            : precheckMap[job.id].riskLevel === 'medium'
+                            ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                        }`}
+                      >
+                        <Sparkles className="w-3 h-3" />
+                        <span>
+                          AI Sàng lọc: Tin cậy {precheckMap[job.id].trustScore}% • Đầy đủ {precheckMap[job.id].completenessScore}%
+                        </span>
+                      </span>
+                      <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                        {precheckMap[job.id].topReason}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 
               {/* Actions */}
-              <div className="flex items-center gap-2 self-end md:self-auto flex-shrink-0">
+              <div className="flex flex-wrap items-center gap-2 self-end md:self-auto flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setAiModerationJob(job)}
+                  className="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/60 dark:text-indigo-300 text-xs font-bold flex items-center gap-1.5 transition-colors border border-indigo-200/70 dark:border-indigo-800/60"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>AI Kiểm duyệt</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setSelectedJob(job)}
@@ -245,6 +289,18 @@ const AdminPendingJobsPage: React.FC = () => {
 
             <div className="flex justify-end gap-2 pt-3 border-t border-gray-100 dark:border-gray-800">
               <button
+                type="button"
+                onClick={() => {
+                  const jobToAudit = selectedJob;
+                  setSelectedJob(null);
+                  setAiModerationJob(jobToAudit);
+                }}
+                className="px-4 py-2 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 font-semibold text-xs rounded-xl flex items-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>AI Kiểm duyệt chi tiết</span>
+              </button>
+              <button
                 onClick={() => handleReject(selectedJob.id)}
                 className="px-4 py-2 bg-red-100 text-red-700 font-semibold text-xs rounded-xl"
               >
@@ -260,6 +316,14 @@ const AdminPendingJobsPage: React.FC = () => {
           </div>
         </Modal>
       )}
+
+      {/* AI Job Moderation Detail Modal */}
+      <AdminJobModerationModal
+        job={aiModerationJob}
+        onClose={() => setAiModerationJob(null)}
+        onApprove={handleApprove}
+        onReject={handleReject}
+      />
     </div>
   );
 };

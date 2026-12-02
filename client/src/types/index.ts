@@ -298,6 +298,8 @@ export interface AIChatMessage {
   role: 'user' | 'assistant';
   content: string;
   recommendedJobs?: AIChatJobRef[];
+  suggestedRoutes?: { label: string; path: string }[];
+  adminSnapshot?: Record<string, number>;
   created_at: string;
 }
 
@@ -380,4 +382,165 @@ export interface PaymentSummary {
   paidCount: number;
   waitingCount: number;
   pendingCount: number;
+}
+
+export interface AdminAIHistoryRecord<T = any> {
+  id: string;
+  analysis_type: 'job_moderation' | 'candidate_audit' | 'alerts_briefing' | 'analytics_report';
+  target_type?: string | null;
+  target_id?: string | null;
+  target_label?: string | null;
+  performed_by: string;
+  performed_by_email?: string;
+  ai_mode: 'llm' | 'fallback_rules';
+  provider?: string | null;
+  model?: string | null;
+  score?: number | null;
+  recommendation?: string | null;
+  summary?: string | null;
+  result: T;
+  outcome_status?: string | null;
+  created_at: string;
+}
+
+export interface AdminJobPrecheckItem {
+  riskLevel: 'low' | 'medium' | 'high';
+  completenessScore: number;
+  trustScore: number;
+  duplicateCount: number;
+  flagCount: number;
+  topReason: string;
+  recommendedDecision: 'approve' | 'reject' | 'review';
+}
+
+export interface AdminJobModerationResult {
+  jobId: string;
+  completenessScore: number;
+  trustScore: number;
+  riskLevel: 'low' | 'medium' | 'high';
+  recommendedDecision: 'approve' | 'reject' | 'review';
+  summary: string;
+  reasons: string[];
+  fraudSignals: string[];
+  policyViolations: string[];
+  duplicateAssessment: string;
+  improvementSuggestions: string[];
+  duplicates: Array<{
+    id: string;
+    title: string;
+    company_name: string;
+    status: string;
+    similarityScore: number;
+    sameCompany: boolean;
+    created_at: string;
+  }>;
+  riskFlags: Array<{
+    code: string;
+    severity: 'high' | 'medium' | 'low';
+    label: string;
+    detail: string;
+  }>;
+  companyStats: {
+    company_name: string;
+    total_jobs: number;
+    approved_jobs: number;
+    rejected_jobs: number;
+    pending_jobs: number;
+    is_premium: boolean;
+  };
+  aiMode: 'llm' | 'fallback_rules';
+  aiWarning?: string | null;
+  disclaimer: string;
+}
+
+export interface AdminCandidateAuditResult {
+  userId: string;
+  candidateLabel: string;
+  completenessScore: number;
+  anomalyRiskLevel: 'low' | 'medium' | 'high';
+  recommendation: 'valid' | 'needs_supplement' | 'manual_verify';
+  summary: string;
+  extractedSkills: string[];
+  extractedExperience: string[];
+  extractedEducation: string[];
+  missingInfo: string[];
+  anomalyFlags: string[];
+  duplicateSignals: {
+    sharedPhoneAccounts: number;
+    applicationsLast24h: number;
+    totalApplications: number;
+    rejectedApplications: number;
+    rejectionRatePct: number;
+    storedResumesCount: number;
+  };
+  adminReviewNotes: string[];
+  ethicsNotice: string;
+  aiMode: 'llm' | 'fallback_rules';
+  aiWarning?: string | null;
+}
+
+export interface AdminAlertItem {
+  id: string;
+  category: 'pending_overdue' | 'anomalous_job' | 'employer_violations' | 'activity_anomaly' | 'payment_queue';
+  severity: 'critical' | 'high' | 'medium' | 'low';
+  title: string;
+  reason: string;
+  count: number;
+  evidence: string[];
+  actionLabel: string;
+  actionPath: string;
+}
+
+export interface AdminAlertsReport {
+  generatedAt: string;
+  totalAlerts: number;
+  criticalCount: number;
+  highCount: number;
+  alerts: AdminAlertItem[];
+  executiveSummary: string;
+  prioritizedTasks: Array<{
+    priority: number;
+    task: string;
+    reason: string;
+    targetPath: string;
+  }>;
+  aiMode: 'llm' | 'fallback_rules';
+  aiWarning?: string | null;
+}
+
+export interface AdminAnalyticsInsightResult {
+  periodLabel: string;
+  comparisonLabel: string;
+  headline: string;
+  recruitmentTrends: string[];
+  jobQualityAnalysis: {
+    summary: string;
+    totalJobs: number;
+    approvedRatePct: number;
+    rejectedRatePct: number;
+    salaryTransparencyPct: number;
+    detailedDescriptionPct: number;
+    expiredJobsCount: number;
+  };
+  applicationInsights: {
+    summary: string;
+    totalApplications: number;
+    cvCoveragePct: number;
+    interviewOrAcceptedRatePct: number;
+  };
+  periodComparison: {
+    currentLabel: string;
+    previousLabel: string;
+    metrics: Array<{
+      metric: string;
+      current: number;
+      previous: number;
+      changePct: number;
+    }>;
+    commentary: string;
+  };
+  recommendations: string[];
+  riskWatches: string[];
+  aiMode: 'llm' | 'fallback_rules';
+  aiWarning?: string | null;
 }

@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { adminService } from '@/services/adminService';
 import Spinner from '@/components/common/Spinner';
+import AdminAIAnalyticsPanel from '@/components/admin/AdminAIAnalyticsPanel';
 
 const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#f97316'];
 
@@ -211,6 +212,9 @@ const AdminAnalyticsPage: React.FC = () => {
           </div>
         ))}
       </div>
+
+      {/* AI Trend Analysis, Posting Quality & Period Comparison */}
+      <AdminAIAnalyticsPanel period={period} year={year} month={month} />
 
       {loading ? (
         <div className="flex justify-center items-center py-24">

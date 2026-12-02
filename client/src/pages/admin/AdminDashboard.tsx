@@ -29,6 +29,7 @@ import {
 import { adminService } from '@/services/adminService';
 import StatCard from '@/components/common/StatCard';
 import Spinner from '@/components/common/Spinner';
+import AdminAIAlertsPanel from '@/components/admin/AdminAIAlertsPanel';
 
 const formatMonthShort = (ym: string) => {
   const parts = String(ym).split('-');
@@ -242,6 +243,9 @@ const AdminDashboard: React.FC = () => {
           </p>
         </Link>
       </div>
+
+      {/* Admin AI Operational Alerts & Priority Recommendations */}
+      <AdminAIAlertsPanel />
 
       {/* Activity Over Time Chart */}
       <div className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl p-6 shadow-sm">

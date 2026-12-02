@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Users, Search, Lock, Unlock, ShieldCheck, Calendar, Crown } from 'lucide-react';
+import { Users, Search, Lock, Unlock, ShieldCheck, Calendar, Crown, FileSearch } from 'lucide-react';
 import { User } from '@/types';
 import { adminService } from '@/services/adminService';
 import Pagination from '@/components/common/Pagination';
@@ -8,6 +8,7 @@ import Spinner from '@/components/common/Spinner';
 import EmptyState from '@/components/common/EmptyState';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import PremiumBadge from '@/components/common/PremiumBadge';
+import AdminCandidateAuditModal from '@/components/admin/AdminCandidateAuditModal';
 import toast from 'react-hot-toast';
 
 const roleLabels: Record<string, string> = {
@@ -44,8 +45,9 @@ const AdminUsersPage: React.FC = () => {
     }
   };
 
-  // Confirm dialog state
+  // Confirm dialog & AI audit modal state
   const [targetUser, setTargetUser] = useState<User | null>(null);
+  const [auditUser, setAuditUser] = useState<User | null>(null);
 
   const fetchUsers = async () => {
     try {
@@ -223,6 +225,17 @@ const AdminUsersPage: React.FC = () => {
 
                     <td className="py-4 px-6 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-2">
+                        {u.role === 'candidate' && (
+                          <button
+                            type="button"
+                            onClick={() => setAuditUser(u)}
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:text-indigo-300 dark:hover:bg-indigo-900/50 transition-colors"
+                            title="AI phân tích và kiểm duyệt hồ sơ / CV ứng viên"
+                          >
+                            <FileSearch className="w-3.5 h-3.5" />
+                            <span>AI Kiểm duyệt CV</span>
+                          </button>
+                        )}
                         {u.role === 'employer' && (
                           <button
                             onClick={() => handleTogglePremium(u)}
@@ -291,6 +304,12 @@ const AdminUsersPage: React.FC = () => {
         } tài khoản "${targetUser?.email}"?`}
         confirmText={targetUser?.status === 'active' ? 'Khóa ngay' : 'Mở khóa'}
         variant={targetUser?.status === 'active' ? 'danger' : 'primary'}
+      />
+
+      {/* Admin AI Candidate Profile & CV Audit Modal */}
+      <AdminCandidateAuditModal
+        user={auditUser}
+        onClose={() => setAuditUser(null)}
       />
     </div>
   );

@@ -7,6 +7,7 @@ import { CompanyModel } from '../models/Company';
 import { CategoryModel } from '../models/Category';
 import { AnalyticsModel } from '../models/Analytics';
 import { NotificationModel } from '../models/Notification';
+import { AdminAIModel } from '../models/AdminAIModel';
 
 export const adminController = {
   async getDashboard(_req: AuthRequest, res: Response): Promise<void> {
@@ -67,6 +68,7 @@ export const adminController = {
       }
 
       await UserModel.updateStatus(id, status as 'active' | 'blocked');
+      AdminAIModel.updateLatestOutcomeByTarget('candidate_audit', id, `user_${status}`).catch(() => {});
 
       res.json({ message: `Đã ${status === 'blocked' ? 'khóa' : 'mở khóa'} tài khoản thành công.` });
     } catch (error: any) {
@@ -109,6 +111,7 @@ export const adminController = {
       }
 
       await JobModel.updateStatus(id, 'approved');
+      AdminAIModel.updateLatestOutcomeByTarget('job_moderation', id, 'admin_approved').catch(() => {});
 
       if (job.category_id) {
         await CategoryModel.updateJobCount(job.category_id);
@@ -143,6 +146,7 @@ export const adminController = {
       }
 
       await JobModel.updateStatus(id, 'rejected');
+      AdminAIModel.updateLatestOutcomeByTarget('job_moderation', id, 'admin_rejected').catch(() => {});
 
       if (job.category_id) {
         await CategoryModel.updateJobCount(job.category_id);

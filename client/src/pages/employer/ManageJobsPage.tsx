@@ -9,15 +9,18 @@ import {
   Edit,
   Users,
   Search,
+  Sparkles,
 } from 'lucide-react';
 import { Job } from '@/types';
 import { jobService } from '@/services/jobService';
+import { adminService } from '@/services/adminService';
 import { formatSalary } from '@/components/jobs/JobCard';
 import StatusBadge from '@/components/common/StatusBadge';
 import Spinner from '@/components/common/Spinner';
 import EmptyState from '@/components/common/EmptyState';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Pagination from '@/components/common/Pagination';
+import AdminJobModerationModal from '@/components/admin/AdminJobModerationModal';
 import useAuthStore from '@/store/authStore';
 import toast from 'react-hot-toast';
 
@@ -68,8 +71,9 @@ const ManageJobsPage: React.FC = () => {
     }
   };
 
-  // Delete modal state
+  // Delete & Admin AI moderation modal state
   const [deleteJobId, setDeleteJobId] = useState<string | null>(null);
+  const [aiAuditJob, setAiAuditJob] = useState<Job | null>(null);
 
   const fetchJobs = async (targetPage = page, keyword = search, status = statusFilter) => {
     try {
@@ -291,6 +295,16 @@ const ManageJobsPage: React.FC = () => {
 
                     <td className="py-4 px-6 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1">
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => setAiAuditJob(job)}
+                            className="p-1.5 text-indigo-600 hover:text-indigo-700 rounded-lg hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors"
+                            title="AI Kiểm duyệt tin tuyển dụng"
+                          >
+                            <Sparkles className="w-4 h-4" />
+                          </button>
+                        )}
                         <Link
                           to={`/employer/candidates?jobId=${job.id}`}
                           className="p-1.5 text-gray-500 hover:text-primary-600 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
@@ -354,6 +368,23 @@ const ManageJobsPage: React.FC = () => {
         confirmText="Xác nhận xóa"
         variant="danger"
       />
+
+      {isAdmin && (
+        <AdminJobModerationModal
+          job={aiAuditJob}
+          onClose={() => setAiAuditJob(null)}
+          onApprove={async (jobId) => {
+            await adminService.approveJob(jobId);
+            toast.success('Đã phê duyệt tin tuyển dụng!');
+            fetchJobs(page, search, statusFilter);
+          }}
+          onReject={async (jobId) => {
+            await adminService.rejectJob(jobId);
+            toast.success('Đã từ chối tin tuyển dụng.');
+            fetchJobs(page, search, statusFilter);
+          }}
+        />
+      )}
     </div>
   );
 };

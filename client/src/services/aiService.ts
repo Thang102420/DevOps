@@ -8,6 +8,12 @@ import {
   AIInterviewSession,
   AIInterviewEvaluation,
   AICandidateEvaluation,
+  AdminAIHistoryRecord,
+  AdminAlertsReport,
+  AdminAnalyticsInsightResult,
+  AdminCandidateAuditResult,
+  AdminJobModerationResult,
+  AdminJobPrecheckItem,
 } from '@/types';
 
 const aiService = {
@@ -134,6 +140,75 @@ const aiService = {
   ): Promise<{ application_id?: string; evaluation: AICandidateEvaluation | null; updated_at?: string }> => {
     const response = await api.get(`/ai/employer/evaluations/${applicationId}`);
     return response.data;
+  },
+
+  // Admin AI Operations Suite
+  adminPrecheckJobs: async (
+    jobIds: string[]
+  ): Promise<{ precheckMap: Record<string, AdminJobPrecheckItem> }> => {
+    const response = await api.post('/ai/admin/moderate-jobs/precheck', { jobIds });
+    return response.data;
+  },
+
+  adminModerateJob: async (
+    jobId: string
+  ): Promise<{ analysis: AdminJobModerationResult; record: AdminAIHistoryRecord<AdminJobModerationResult> }> => {
+    const response = await api.post(`/ai/admin/moderate-job/${jobId}`);
+    return response.data;
+  },
+
+  adminGetJobModerationHistory: async (
+    jobId: string
+  ): Promise<{ data: AdminAIHistoryRecord<AdminJobModerationResult>[] }> => {
+    const response = await api.get(`/ai/admin/moderate-job/${jobId}/history`);
+    return response.data;
+  },
+
+  adminAuditCandidate: async (
+    userId: string
+  ): Promise<{ audit: AdminCandidateAuditResult; record: AdminAIHistoryRecord<AdminCandidateAuditResult> }> => {
+    const response = await api.post(`/ai/admin/audit-candidate/${userId}`);
+    return response.data;
+  },
+
+  adminGetCandidateAuditHistory: async (
+    userId: string
+  ): Promise<{ data: AdminAIHistoryRecord<AdminCandidateAuditResult>[] }> => {
+    const response = await api.get(`/ai/admin/audit-candidate/${userId}/history`);
+    return response.data;
+  },
+
+  adminGetAlerts: async (): Promise<{ report: AdminAlertsReport }> => {
+    const response = await api.get('/ai/admin/alerts');
+    return response.data;
+  },
+
+  adminRefreshAlerts: async (): Promise<{ report: AdminAlertsReport }> => {
+    const response = await api.post('/ai/admin/alerts/refresh');
+    return response.data;
+  },
+
+  adminGetAlertsHistory: async (): Promise<{ data: AdminAIHistoryRecord<AdminAlertsReport>[] }> => {
+    const response = await api.get('/ai/admin/alerts/history');
+    return response.data;
+  },
+
+  adminGenerateAnalyticsInsights: async (payload: {
+    period?: string;
+    year?: string;
+    month?: string;
+  }): Promise<{ report: AdminAnalyticsInsightResult; record: AdminAIHistoryRecord<AdminAnalyticsInsightResult> }> => {
+    const response = await api.post('/ai/admin/analytics-insights', payload);
+    return response.data;
+  },
+
+  adminGetAnalyticsHistory: async (): Promise<{ data: AdminAIHistoryRecord<AdminAnalyticsInsightResult>[] }> => {
+    const response = await api.get('/ai/admin/analytics-insights/history');
+    return response.data;
+  },
+
+  adminUpdateAnalysisOutcome: async (analysisId: string, outcomeStatus: string): Promise<void> => {
+    await api.patch(`/ai/admin/analyses/${analysisId}/outcome`, { outcomeStatus });
   },
 };
 

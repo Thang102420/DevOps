@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import Sidebar, { SidebarItem } from './Sidebar';
 import NotificationBell from '@/components/common/NotificationBell';
+import AIChatWidget from '@/components/ai/AIChatWidget';
 import useAuthStore from '@/store/authStore';
 import useThemeStore from '@/store/themeStore';
 
@@ -119,6 +120,9 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
           {children || <Outlet />}
         </main>
       </div>
+
+      {/* Floating Admin AI Copilot Chatbot */}
+      <AIChatWidget />
     </div>
   );
 };
