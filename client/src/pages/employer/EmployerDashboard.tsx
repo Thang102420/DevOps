@@ -36,6 +36,7 @@ import StatCard from '@/components/common/StatCard';
 import StatusBadge from '@/components/common/StatusBadge';
 import Spinner from '@/components/common/Spinner';
 import PremiumBadge from '@/components/common/PremiumBadge';
+import EmployerAIInsightsPanel from '@/components/employer/EmployerAIInsightsPanel';
 import { jobTypeLabels } from '@/components/jobs/JobCard';
 
 const STATUS_COLORS = ['#0ea5e9', '#f59e0b', '#6366f1', '#10b981', '#ef4444'];
@@ -305,6 +306,8 @@ const EmployerDashboard: React.FC = () => {
       </div>
 
       {/* Top Performing Jobs Table */}
+      <EmployerAIInsightsPanel />
+
       {topJobs.length > 0 && (
         <div className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl p-6 shadow-sm">
           <h2 className="font-bold text-base text-gray-900 dark:text-white mb-4">

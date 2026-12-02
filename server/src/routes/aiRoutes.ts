@@ -77,6 +77,33 @@ router.get(
   authorize('employer', 'admin'),
   aiController.getCandidateEvaluation
 );
+router.post(
+  '/employer/applications/precheck',
+  authenticate,
+  authorize('employer', 'admin'),
+  aiController.employerPrecheckApplications
+);
+router.post(
+  '/employer/applications/batch-evaluate',
+  authenticate,
+  authorize('employer', 'admin'),
+  aiRateLimit,
+  aiController.employerBatchEvaluateApplications
+);
+router.post(
+  '/employer/draft-outreach',
+  authenticate,
+  authorize('employer', 'admin'),
+  aiRateLimit,
+  aiController.employerDraftOutreach
+);
+router.post(
+  '/employer/job-insights',
+  authenticate,
+  authorize('employer', 'admin'),
+  aiRateLimit,
+  aiController.employerJobInsights
+);
 
 // Admin AI Operations Suite (strictly admin role)
 router.post('/admin/moderate-jobs/precheck', authenticate, authorize('admin'), aiController.adminPrecheckJobs);

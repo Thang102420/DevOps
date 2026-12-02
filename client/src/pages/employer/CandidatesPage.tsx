@@ -9,10 +9,14 @@ import {
   PlusCircle,
   Mail,
   Phone,
+  Sparkles,
+  ArrowUpDown,
+  Loader2,
 } from 'lucide-react';
-import { Application, Job, ApplicationStatus } from '@/types';
+import { Application, Job, ApplicationStatus, EmployerPrecheckItem } from '@/types';
 import { jobService } from '@/services/jobService';
 import { applicationService } from '@/services/applicationService';
+import { aiService } from '@/services/aiService';
 import StatusBadge from '@/components/common/StatusBadge';
 import Spinner from '@/components/common/Spinner';
 import EmptyState from '@/components/common/EmptyState';
@@ -83,6 +87,9 @@ const CandidatesPage: React.FC = () => {
     rejected: 0,
   });
   const [selectedApp, setSelectedApp] = useState<Application | null>(null);
+  const [precheckMap, setPrecheckMap] = useState<Record<string, EmployerPrecheckItem>>({});
+  const [batchEvaluating, setBatchEvaluating] = useState(false);
+  const [sortByAI, setSortByAI] = useState(false);
 
   // Load jobs first
   useEffect(() => {
@@ -115,7 +122,16 @@ const CandidatesPage: React.FC = () => {
         status: status || undefined,
         search: keyword.trim() || undefined,
       });
-      setApplications(res.data || []);
+      const appsList = res.data || [];
+      setApplications(appsList);
+      if (appsList.length > 0) {
+        aiService
+          .employerPrecheckApplications(appsList.map((a) => a.id))
+          .then((pre) => setPrecheckMap(pre.precheckMap || {}))
+          .catch(() => {});
+      } else {
+        setPrecheckMap({});
+      }
       if (res.statusCounts) {
         setStatusCounts(res.statusCounts);
       }
@@ -146,6 +162,54 @@ const CandidatesPage: React.FC = () => {
       toast.error(err?.response?.data?.message || err?.message || 'Không thể cập nhật trạng thái.');
     }
   };
+
+  const handleBatchEvaluate = async () => {
+    const unevaluatedIds = applications
+      .filter((a) => !precheckMap[a.id]?.aiEvaluation)
+      .slice(0, 5)
+      .map((a) => a.id);
+
+    const targets = unevaluatedIds.length > 0 ? unevaluatedIds : applications.slice(0, 5).map((a) => a.id);
+    if (targets.length === 0) return;
+
+    try {
+      setBatchEvaluating(true);
+      const res = await aiService.employerBatchEvaluate(targets, unevaluatedIds.length === 0);
+      if (res.results && res.results.length > 0) {
+        setPrecheckMap((prev) => {
+          const next = { ...prev };
+          for (const item of res.results) {
+            next[item.application_id] = {
+              applicationId: item.application_id,
+              quickMatchScore: item.evaluation.matchScore,
+              matchedSkills: next[item.application_id]?.matchedSkills || [],
+              aiEvaluation: item.evaluation,
+              evaluatedAt: item.updated_at,
+            };
+          }
+          return next;
+        });
+        setSortByAI(true);
+        toast.success(`AI đã đánh giá và xếp hạng ${res.results.length} hồ sơ ứng viên!`);
+      } else if (res.aiWarning) {
+        toast.error(res.aiWarning);
+      } else {
+        toast('Các hồ sơ trên trang này đã có điểm AI.');
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || 'Không thể đánh giá hàng loạt lúc này.');
+    } finally {
+      setBatchEvaluating(false);
+    }
+  };
+
+  const displayedApplications = sortByAI
+    ? [...applications].sort((a, b) => {
+        const scoreA = precheckMap[a.id]?.aiEvaluation?.matchScore ?? precheckMap[a.id]?.quickMatchScore ?? 0;
+        const scoreB = precheckMap[b.id]?.aiEvaluation?.matchScore ?? precheckMap[b.id]?.quickMatchScore ?? 0;
+        return scoreB - scoreA;
+      })
+    : applications;
 
   const selectedJob = jobs.find((j) => j.id === selectedJobId);
 
@@ -286,6 +350,41 @@ const CandidatesPage: React.FC = () => {
         </div>
       </div>
 
+      {/* AI Screening & Ranking Bar */}
+      {applications.length > 0 && (
+        <div className="bg-indigo-50/70 dark:bg-indigo-950/25 border border-indigo-200/70 dark:border-indigo-900/40 px-4 py-3 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs text-indigo-800 dark:text-indigo-200">
+            <Sparkles className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+            <span>
+              <strong>AI Sàng lọc & Xếp hạng ứng viên:</strong> Tự động đối chiếu kỹ năng và chấm điểm độ phù hợp tham khảo (NTD luôn giữ quyền quyết định).
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => setSortByAI((v) => !v)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition-colors ${
+                sortByAI
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-700 hover:border-indigo-400'
+              }`}
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" />
+              <span>{sortByAI ? 'Đang xếp theo AI Fit' : 'Xếp hạng theo AI Fit'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={batchEvaluating}
+              onClick={handleBatchEvaluate}
+              className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
+            >
+              {batchEvaluating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              <span>{batchEvaluating ? 'Đang chấm AI...' : 'AI Đánh giá nhanh (5 CV)'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Candidates List Table */}
       {loading ? (
         <div className="flex justify-center py-20">
@@ -325,14 +424,39 @@ const CandidatesPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800 text-xs">
-                {applications.map((app) => {
+                {displayedApplications.map((app) => {
                   const skills = parseCandidateSkills(app.candidate_skills || app.candidate?.profile?.skills);
                   const email = getCandidateEmail(app);
                   const phone = getCandidatePhone(app);
+                  const pre = precheckMap[app.id];
+                  const aiScore = pre?.aiEvaluation?.matchScore;
+                  const displayScore = aiScore ?? pre?.quickMatchScore;
                   return (
                     <tr key={app.id} className="hover:bg-gray-50/60 dark:hover:bg-gray-800/40 transition-colors">
                       <td className="py-4 px-6">
-                        <p className="font-bold text-gray-900 dark:text-white">{getCandidateName(app)}</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-bold text-gray-900 dark:text-white">{getCandidateName(app)}</p>
+                          {displayScore !== undefined && (
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                aiScore !== undefined
+                                  ? aiScore >= 75
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                                    : aiScore >= 55
+                                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800'
+                                    : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
+                                  : 'bg-gray-100 text-gray-700 border-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-700'
+                              }`}
+                            >
+                              <Sparkles className="w-2.5 h-2.5" />
+                              <span>
+                                {aiScore !== undefined
+                                  ? `AI: ${aiScore}% • ${pre?.aiEvaluation?.fitTier || ''}`
+                                  : `Khớp kỹ năng: ${displayScore}%`}
+                              </span>
+                            </span>
+                          )}
+                        </div>
                         {app.job_title && (
                           <span className="inline-block my-0.5 px-2 py-0.5 rounded-md bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 text-[10px] font-semibold">
                             Ứng tuyển: {app.job_title}

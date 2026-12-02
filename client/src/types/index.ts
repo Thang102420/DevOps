@@ -544,3 +544,38 @@ export interface AdminAnalyticsInsightResult {
   aiMode: 'llm' | 'fallback_rules';
   aiWarning?: string | null;
 }
+
+export interface EmployerPrecheckItem {
+  applicationId: string;
+  quickMatchScore: number;
+  matchedSkills: string[];
+  aiEvaluation: AICandidateEvaluation | null;
+  evaluatedAt: string | null;
+}
+
+export interface EmployerJobOptimizationResult {
+  companyName: string;
+  headline: string;
+  metricsSummary: {
+    totalJobs: number;
+    approvedJobs: number;
+    pendingJobs: number;
+    expiredJobs: number;
+    totalViews: number;
+    totalApplications: number;
+    pendingApplications: number;
+    conversionRatePct: number;
+  };
+  underperformingJobs: Array<{
+    jobId: string;
+    title: string;
+    views: number;
+    applications: number;
+    conversionPct: number;
+    issue: string;
+    suggestion: string;
+  }>;
+  pipelineRecommendations: string[];
+  aiMode: 'llm' | 'fallback_rules';
+  aiWarning?: string | null;
+}

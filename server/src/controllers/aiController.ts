@@ -16,6 +16,7 @@ import { ApplicationModel } from '../models/Application';
 import { CompanyModel } from '../models/Company';
 import { AdminAIModel } from '../models/AdminAIModel';
 import { adminAIService } from '../services/adminAIService';
+import { employerAIService, resolveEmployerCompany } from '../services/employerAIService';
 import { extractCVFromBuffer, extractCVFromStoredUrl, redactSensitivePII } from '../utils/cvParser';
 
 function handleAIError(res: Response, error: any, context: string): void {
@@ -599,6 +600,97 @@ export const aiController = {
         return;
       }
 
+      // Dedicated Employer Hiring Copilot branch (strictly scoped to Employer's own company)
+      if (req.user!.role === 'employer') {
+        const company = await CompanyModel.findByUserId(userId);
+        if (!company) {
+          res.status(400).json({ message: 'Tài khoản nhà tuyển dụng chưa có thông tin công ty để phân tích.' });
+          return;
+        }
+
+        const { liveCompanySnapshot, querySpecificJobs } = await employerAIService.buildEmployerChatContext(
+          company,
+          cleanMessage
+        );
+
+        const employerSystemPrompt = [
+          'Bạn là Trợ lý AI Tuyển dụng dành riêng cho Nhà tuyển dụng (Employer Copilot) tại website Timviec.',
+          'Bạn truy vấn số liệu THỰC TẾ của chính doanh nghiệp đang đăng nhập để tư vấn tối ưu tin tuyển dụng, xử lý hồ sơ ứng viên và gợi ý câu hỏi phỏng vấn.',
+          'QUY TẮC BẮT BUỘC:',
+          '1. CHỈ sử dụng các số liệu và tên vị trí có trong EMPLOYER_LIVE_SQL_SNAPSHOT và QUERY_SPECIFIC_JOBS bên dưới.',
+          '2. KHÔNG được bịa số liệu hoặc thông tin doanh nghiệp khác.',
+          '3. Trả lời bằng tiếng Việt súc tích, gạch đầu dòng rõ ràng kèm khuyến nghị hành động.',
+          '4. Trả về JSON hợp lệ theo schema:',
+          '{',
+          '  "reply": "string (câu trả lời chi tiết bằng tiếng Việt)",',
+          '  "suggestedRoutes": [',
+          '    { "label": "string", "path": "string (bắt đầu bằng /employer/...)" }',
+          '  ]',
+          '}',
+        ].join('\n');
+
+        const employerContextBlock = [
+          `EMPLOYER_LIVE_SQL_SNAPSHOT:\n${JSON.stringify(liveCompanySnapshot)}`,
+          querySpecificJobs.length > 0 ? `QUERY_SPECIFIC_JOBS:\n${JSON.stringify(querySpecificJobs)}` : '',
+          `CÂU HỎI NHÀ TUYỂN DỤNG:\n${redactSensitivePII(cleanMessage)}`,
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+
+        let aiResp: { reply: string; suggestedRoutes?: Array<{ label: string; path: string }> };
+        try {
+          aiResp = await aiService.generateJson<{
+            reply: string;
+            suggestedRoutes?: Array<{ label: string; path: string }>;
+          }>({
+            systemPrompt: employerSystemPrompt,
+            userPrompt: employerContextBlock,
+            history: historyTurns,
+            temperature: 0.25,
+            maxOutputTokens: 2048,
+          });
+        } catch (err: any) {
+          const status = err instanceof AIError ? err.statusCode : 502;
+          const msg = err instanceof AIError ? err.message : 'Dịch vụ AI LLM không phản hồi khi phân tích câu hỏi Nhà tuyển dụng.';
+          res.status(status).json({
+            message: msg,
+            aiServiceUnavailable: true,
+            liveCompanySnapshot,
+          });
+          return;
+        }
+
+        const userMsg = await AIMessageModel.create({
+          conversation_id: conv.id,
+          role: 'user',
+          content: cleanMessage,
+        });
+
+        const assistantMsg = await AIMessageModel.create({
+          conversation_id: conv.id,
+          role: 'assistant',
+          content: aiResp.reply || 'Xin lỗi, tôi chưa thể tạo phản hồi phù hợp.',
+          recommended_job_ids: [],
+        });
+
+        const safeRoutes = Array.isArray(aiResp.suggestedRoutes)
+          ? aiResp.suggestedRoutes
+              .filter((r) => r?.label && typeof r?.path === 'string' && r.path.startsWith('/employer/'))
+              .slice(0, 4)
+          : [];
+
+        res.json({
+          conversation: conv,
+          userMessage: userMsg,
+          assistantMessage: {
+            ...assistantMsg,
+            recommendedJobs: [],
+            suggestedRoutes: safeRoutes,
+          },
+        });
+        return;
+      }
+
       const [realJobs, profile] = await Promise.all([
         fetchApprovedJobsContext(cleanMessage, 15),
         req.user!.role === 'candidate' ? ProfileModel.findByUserId(userId) : Promise.resolve(undefined),
@@ -972,96 +1064,8 @@ export const aiController = {
         }
       }
 
-      const job = await JobModel.findRawById(application.job_id);
-      if (!job) {
-        res.status(404).json({ message: 'Không tìm thấy tin tuyển dụng liên quan.' });
-        return;
-      }
-
-      let cvText = '';
-      let inlineAttachment: { mimeType: string; base64Data: string } | undefined;
-      if (application.cv_file) {
-        const parsedCV = await extractCVFromStoredUrl(application.cv_file).catch(() => null);
-        if (parsedCV?.text) cvText = parsedCV.text;
-        else if (parsedCV?.inlineBase64) {
-          inlineAttachment = { mimeType: parsedCV.mimeType, base64Data: parsedCV.inlineBase64 };
-        }
-      }
-
-      const candidateSkills = safeParseJson<string[]>(application.candidate_skills, []);
-      const candidateExp = safeParseJson<any[]>(application.candidate_experience, []);
-
-      const systemPrompt = [
-        'Bạn là trợ lý AI hỗ trợ sàng lọc & tóm tắt hồ sơ dành cho Nhà tuyển dụng tại Timviec.',
-        'NGUYÊN TẮC ĐẠO ĐỨC & BẢO MẬT BẮT BUỘC:',
-        '1. CHỈ đánh giá dựa trên kỹ năng chuyên môn, kinh nghiệm làm việc, học vấn và mức độ đáp ứng yêu cầu công việc.',
-        '2. TUYỆT ĐỐI KHÔNG suy đoán hoặc đánh giá dựa trên tuổi tác, giới tính, dân tộc, tôn giáo, tình trạng hôn nhân, sức khỏe hay đặc điểm cá nhân.',
-        '3. AI chỉ hỗ trợ tổng hợp thông tin; Nhà tuyển dụng là người đưa ra quyết định tuyển dụng cuối cùng.',
-        'Trả về JSON hợp lệ bằng tiếng Việt theo schema:',
-        '{',
-        '  "matchScore": number (0-100),',
-        '  "fitTier": "Rất phù hợp" | "Phù hợp" | "Cần xem xét thêm",',
-        '  "cvSummary": "string (tóm tắt súc tích năng lực nổi bật của ứng viên để NTD đọc nhanh)",',
-        '  "strengths": ["string"],',
-        '  "gaps": ["string (kỹ năng/kinh nghiệm cần hỏi thêm khi phỏng vấn)"],',
-        '  "interviewFocus": ["string (2-3 gợi ý câu hỏi phỏng vấn cho ứng viên này)"]',
-        '}',
-      ].join('\n');
-
-      const candidateProfileClean = {
-        skills: candidateSkills,
-        bio: redactSensitivePII(application.candidate_bio || ''),
-        experience: candidateExp.map((e) => ({
-          position: e?.position,
-          from: e?.from,
-          to: e?.to,
-          description: redactSensitivePII(e?.description || ''),
-        })),
-        coverLetter: redactSensitivePII(application.cover_letter || ''),
-        cvExtractedText: redactSensitivePII(cvText).slice(0, 6000),
-      };
-
-      const jobRequirementsClean = {
-        title: job.title,
-        level: job.level,
-        job_type: job.job_type,
-        location: job.location,
-        description: job.description,
-        requirements: job.requirements,
-      };
-
-      const userPrompt = `YÊU CẦU CÔNG VIỆC:\n${JSON.stringify(jobRequirementsClean)}\n\nHỒ SƠ NĂNG LỰC ỨNG VIÊN (ĐÃ ẨN THÔNG TIN ĐỊNH DANH CÁ NHÂN):\n${JSON.stringify(candidateProfileClean)}`;
-
-      const aiEval = await aiService.generateJson<any>({
-        systemPrompt,
-        userPrompt,
-        temperature: 0.2,
-        maxOutputTokens: 2048,
-        inlineAttachment,
-      });
-
-      const normalizedEvaluation = {
-        matchScore: Math.max(0, Math.min(100, Math.round(Number(aiEval.matchScore) || 0))),
-        fitTier: aiEval.fitTier || 'Cần xem xét thêm',
-        cvSummary: aiEval.cvSummary || '',
-        strengths: Array.isArray(aiEval.strengths) ? aiEval.strengths : [],
-        gaps: Array.isArray(aiEval.gaps) ? aiEval.gaps : [],
-        interviewFocus: Array.isArray(aiEval.interviewFocus) ? aiEval.interviewFocus : [],
-        disclaimer: 'AI chỉ đóng vai trò hỗ trợ tham khảo đánh giá. Nhà tuyển dụng là người đưa ra quyết định tuyển dụng cuối cùng.',
-      };
-
-      const saved = await AICandidateEvaluationModel.upsert({
-        application_id: application.id,
-        company_id: application.company_id,
-        evaluated_by: user.id,
-        evaluation: normalizedEvaluation,
-      });
-
-      res.json({
-        application_id: application.id,
-        evaluation: normalizedEvaluation,
-        updated_at: saved.updated_at,
-      });
+      const result = await employerAIService.evaluateApplicationWithAI(application, user.id);
+      res.json(result);
     } catch (error: any) {
       handleAIError(res, error, 'AI evaluate candidate error');
     }
@@ -1099,6 +1103,96 @@ export const aiController = {
       });
     } catch (error: any) {
       handleAIError(res, error, 'Get candidate evaluation error');
+    }
+  },
+
+  /**
+   * Employer AI Suite additions (reuses ai_candidate_evaluations & scoped SQL telemetry)
+   */
+  async employerPrecheckApplications(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const applicationIds = Array.isArray(req.body?.applicationIds) ? req.body.applicationIds : [];
+      const precheckMap = await employerAIService.precheckApplications(
+        applicationIds,
+        req.user!.id,
+        req.user!.role
+      );
+      res.json({ precheckMap });
+    } catch (error: any) {
+      handleAIError(res, error, 'Employer precheck applications error');
+    }
+  },
+
+  async employerBatchEvaluateApplications(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const applicationIds = Array.isArray(req.body?.applicationIds) ? req.body.applicationIds : [];
+      const force = Boolean(req.body?.force);
+      const result = await employerAIService.batchEvaluateApplications(
+        applicationIds,
+        req.user!.id,
+        req.user!.role,
+        force
+      );
+      res.json(result);
+    } catch (error: any) {
+      handleAIError(res, error, 'Employer batch evaluate error');
+    }
+  },
+
+  async employerDraftOutreach(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const { applicationId, tone = 'interview_invite', customNote = '' } = req.body || {};
+
+      if (!applicationId) {
+        res.status(400).json({ message: 'Thiếu mã hồ sơ ứng tuyển (applicationId).' });
+        return;
+      }
+
+      const application = await ApplicationModel.findByIdWithDetails(applicationId);
+      if (!application) {
+        res.status(404).json({ message: 'Không tìm thấy hồ sơ ứng tuyển.' });
+        return;
+      }
+
+      const company = await CompanyModel.findById(application.company_id);
+      if (user.role !== 'admin') {
+        const userCompany = await CompanyModel.findByUserId(user.id);
+        if (!userCompany || userCompany.id !== application.company_id) {
+          res.status(403).json({ message: 'Bạn không có quyền soạn thư cho ứng viên này.' });
+          return;
+        }
+      }
+
+      const validTone: 'interview_invite' | 'polite_reject' | 'follow_up' =
+        tone === 'polite_reject' || tone === 'follow_up' ? tone : 'interview_invite';
+
+      const draft = await employerAIService.draftOutreachMessage({
+        application,
+        companyName: company?.company_name || 'Doanh nghiệp tuyển dụng',
+        tone: validTone,
+        customNote,
+      });
+
+      res.json(draft);
+    } catch (error: any) {
+      handleAIError(res, error, 'Employer draft outreach error');
+    }
+  },
+
+  async employerJobInsights(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const companyId = req.body?.companyId as string | undefined;
+      const company = await resolveEmployerCompany(req.user!.id, req.user!.role, companyId);
+      if (!company) {
+        res.status(404).json({ message: 'Không tìm thấy thông tin doanh nghiệp để phân tích.' });
+        return;
+      }
+
+      const insights = await employerAIService.getCompanyOptimizationInsights(company);
+      res.json({ insights });
+    } catch (error: any) {
+      handleAIError(res, error, 'Employer job insights error');
     }
   },
 

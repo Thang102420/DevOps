@@ -36,9 +36,17 @@ const ADMIN_QUICK_PROMPTS = [
   'Đề xuất công việc Quản trị viên cần ưu tiên xử lý hôm nay',
 ];
 
+const EMPLOYER_QUICK_PROMPTS = [
+  'Thống kê tin tuyển dụng, lượt xem và hồ sơ ứng tuyển của công ty tôi',
+  'Những hồ sơ ứng viên nào đang chờ xử lý và kỹ năng nổi bật của họ?',
+  'Gợi ý cải thiện tin tuyển dụng có nhiều lượt xem nhưng ít hồ sơ nộp',
+  'Gợi ý bộ câu hỏi phỏng vấn thực tế cho vị trí đang tuyển nhiều nhất',
+];
+
 const AIChatWidget: React.FC = () => {
   const { isAuthenticated, user } = useAuthStore();
   const isAdmin = user?.role === 'admin';
+  const isEmployer = user?.role === 'employer';
   const [open, setOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
 
@@ -165,7 +173,13 @@ const AIChatWidget: React.FC = () => {
               </div>
               <div>
                 <h3 className="font-bold text-sm leading-tight flex items-center gap-1.5">
-                  <span>{isAdmin ? 'Trợ lý AI Quản trị' : 'Trợ lý AI Timviec'}</span>
+                  <span>
+                    {isAdmin
+                      ? 'Trợ lý AI Quản trị'
+                      : isEmployer
+                      ? 'Trợ lý AI Nhà Tuyển Dụng'
+                      : 'Trợ lý AI Timviec'}
+                  </span>
                   <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                 </h3>
                 <p className="text-[11px] text-primary-100">
@@ -173,6 +187,8 @@ const AIChatWidget: React.FC = () => {
                     ? `Hoạt động • ${status.model}`
                     : isAdmin
                     ? 'Truy vấn số liệu & cảnh báo thực tế'
+                    : isEmployer
+                    ? 'Tư vấn tin đăng & sàng lọc ứng viên'
                     : 'Tư vấn nghề nghiệp & việc làm'}
                 </p>
               </div>
@@ -304,6 +320,10 @@ const AIChatWidget: React.FC = () => {
                         <>
                           Xin chào Quản trị viên <span className="font-semibold">{user?.email}</span>! Tôi có thể truy vấn trực tiếp số liệu hệ thống, tình hình tin tuyển dụng, hồ sơ ứng tuyển và cảnh báo vận hành từ SQL Server.
                         </>
+                      ) : isEmployer ? (
+                        <>
+                          Xin chào Nhà tuyển dụng <span className="font-semibold">{user?.email}</span>! Tôi có thể thống kê hiệu quả tin đăng của công ty bạn, tóm tắt hồ sơ chờ duyệt và gợi ý tối ưu JD.
+                        </>
                       ) : (
                         <>
                           Xin chào <span className="font-semibold">{user?.email}</span>! Tôi là trợ lý AI của Timviec. Bạn muốn tìm việc làm thực tế trên hệ thống, tư vấn CV hay chuẩn bị phỏng vấn?
@@ -314,7 +334,7 @@ const AIChatWidget: React.FC = () => {
                       <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider px-1">
                         Gợi ý câu hỏi nhanh:
                       </p>
-                      {(isAdmin ? ADMIN_QUICK_PROMPTS : QUICK_PROMPTS).map((q) => (
+                      {(isAdmin ? ADMIN_QUICK_PROMPTS : isEmployer ? EMPLOYER_QUICK_PROMPTS : QUICK_PROMPTS).map((q) => (
                         <button
                           key={q}
                           type="button"
@@ -446,7 +466,13 @@ const AIChatWidget: React.FC = () => {
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   disabled={sending}
-                  placeholder={isAdmin ? 'Hỏi số liệu, cảnh báo, xu hướng...' : 'Hỏi việc làm, CV, phỏng vấn...'}
+                  placeholder={
+                    isAdmin
+                      ? 'Hỏi số liệu, cảnh báo, xu hướng...'
+                      : isEmployer
+                      ? 'Hỏi hiệu quả tin đăng, CV, phỏng vấn...'
+                      : 'Hỏi việc làm, CV, phỏng vấn...'
+                  }
                   className="flex-1 px-3.5 py-2.5 text-xs bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none text-gray-900 dark:text-white"
                 />
                 <button

@@ -14,6 +14,8 @@ import {
   AdminCandidateAuditResult,
   AdminJobModerationResult,
   AdminJobPrecheckItem,
+  EmployerPrecheckItem,
+  EmployerJobOptimizationResult,
 } from '@/types';
 
 const aiService = {
@@ -139,6 +141,47 @@ const aiService = {
     applicationId: string
   ): Promise<{ application_id?: string; evaluation: AICandidateEvaluation | null; updated_at?: string }> => {
     const response = await api.get(`/ai/employer/evaluations/${applicationId}`);
+    return response.data;
+  },
+
+  employerPrecheckApplications: async (
+    applicationIds: string[]
+  ): Promise<{ precheckMap: Record<string, EmployerPrecheckItem> }> => {
+    const response = await api.post('/ai/employer/applications/precheck', { applicationIds });
+    return response.data;
+  },
+
+  employerBatchEvaluate: async (
+    applicationIds: string[],
+    force: boolean = false
+  ): Promise<{
+    evaluatedCount: number;
+    skippedCount: number;
+    results: Array<{ application_id: string; evaluation: AICandidateEvaluation; updated_at: string }>;
+    aiWarning?: string | null;
+  }> => {
+    const response = await api.post('/ai/employer/applications/batch-evaluate', { applicationIds, force });
+    return response.data;
+  },
+
+  employerDraftOutreach: async (payload: {
+    applicationId: string;
+    tone: 'interview_invite' | 'polite_reject' | 'follow_up';
+    customNote?: string;
+  }): Promise<{
+    subject: string;
+    body: string;
+    aiMode: 'llm' | 'fallback_rules';
+    aiWarning?: string | null;
+  }> => {
+    const response = await api.post('/ai/employer/draft-outreach', payload);
+    return response.data;
+  },
+
+  employerJobInsights: async (
+    companyId?: string
+  ): Promise<{ insights: EmployerJobOptimizationResult }> => {
+    const response = await api.post('/ai/employer/job-insights', companyId ? { companyId } : {});
     return response.data;
   },
 

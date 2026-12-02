@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import Sidebar, { SidebarItem } from './Sidebar';
 import NotificationBell from '@/components/common/NotificationBell';
+import AIChatWidget from '@/components/ai/AIChatWidget';
 import useAuthStore from '@/store/authStore';
 import useThemeStore from '@/store/themeStore';
 import PremiumBadge from '@/components/common/PremiumBadge';
@@ -122,6 +123,9 @@ const EmployerLayout: React.FC<EmployerLayoutProps> = ({ children }) => {
           {children || <Outlet />}
         </main>
       </div>
+
+      {/* Floating Employer AI Recruitment Copilot */}
+      <AIChatWidget />
     </div>
   );
 };
